@@ -144,7 +144,10 @@ Avoid adding multiple CTAs, badges, or long summaries here.
 
 ### Experience preview
 
-The homepage preview should summarize, not duplicate, the full experience page. Keep it focused on the strongest and most recent signals.
+The homepage preview should summarize, not duplicate, the full experience page. Keep it focused on the strongest and most recent signals. Current compact list (em dash `—` date ranges, newest first within each company):
+
+- **Freelance** — `AI & Digital Projects` (Sep 2025 — Present) with the Sarawak public-tracker line; then `Digital Operations & Campaign Support` (Dec 2021 — Aug 2025) unchanged.
+- **Telekom Malaysia Berhad** — three delivery roles with their own dates: `Regional Project Manager, Sarawak` (Jul 2020 — Nov 2021, keep description), `Project Manager` (Jun 2018 — Jun 2020), `Associate Project Manager` (Apr 2017 — May 2018); then `Business Support & Network Operations Executive, Kelantan` (Apr 2016 — Mar 2017, keep description). The middle two TM roles have no description line unless layout needs one.
 
 ### Writing cards
 

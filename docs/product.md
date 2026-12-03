@@ -34,7 +34,7 @@ The homepage is the fast scan:
 
 - portrait and one-line professional pitch;
 - email, LinkedIn, X, Threads, and GitHub links;
-- compact experience preview;
+- compact experience preview (Freelance AI & Digital Projects plus Digital Operations; Telekom Malaysia delivery and operations roles with per-role dates);
 - latest writing preview;
 - public experiment links.
 
