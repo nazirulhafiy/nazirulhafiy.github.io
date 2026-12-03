@@ -30,6 +30,8 @@ UTC = timezone.utc
 # How many MYT calendar days of RUM history to pull each run (API retention is limited).
 HISTORY_LOOKBACK_DAYS = 90
 SERIES_DAYS = 30
+# One GraphQL alias per MYT day; batch to keep sampleInterval low (wide windows inflate).
+DAY_QUERY_BATCH_SIZE = 35
 
 
 @dataclass(frozen=True)
@@ -133,27 +135,61 @@ def build_filter(
     return {"AND": clauses}
 
 
-def build_series_query(account_tag: str, filter_obj: dict[str, Any]) -> str:
-    return f"""
-query DashboardVisits {{
-  viewer {{
-    accounts(filter: {{ accountTag: {gql_literal(account_tag)} }}) {{
-      rumPageloadEventsAdaptiveGroups(
-        filter: {gql_literal(filter_obj)}
-        limit: 10000
-        orderBy: [datetimeHour_ASC]
-      ) {{
-        sum {{
-          visits
-        }}
-        dimensions {{
-          datetimeHour
-        }}
-      }}
-    }}
-  }}
-}}
-""".strip()
+def day_alias(day: date) -> str:
+    """GraphQL field alias for one MYT calendar day (e.g. d20261202)."""
+    return f"d{day.strftime('%Y%m%d')}"
+
+
+def iter_myt_days(start_day: date, end_day_exclusive: date) -> list[date]:
+    if end_day_exclusive < start_day:
+        raise ValueError("end_day_exclusive must be >= start_day")
+    days: list[date] = []
+    cursor = start_day
+    while cursor < end_day_exclusive:
+        days.append(cursor)
+        cursor += timedelta(days=1)
+    return days
+
+
+def build_daily_batch_query(
+    account_tag: str,
+    site: SiteConfig,
+    days: list[date],
+    path: PathSplit | None = None,
+) -> str:
+    """One aliased rumPageloadEventsAdaptiveGroups(limit:1) field per MYT day."""
+    if not days:
+        raise ValueError("days must be non-empty")
+    if len(days) > DAY_QUERY_BATCH_SIZE:
+        raise ValueError(
+            f"batch has {len(days)} days; max is {DAY_QUERY_BATCH_SIZE}"
+        )
+
+    fields: list[str] = []
+    for day in days:
+        geq, lt = myt_day_bounds(day)
+        filt = build_filter(site, geq, lt, path=path)
+        alias = day_alias(day)
+        fields.append(
+            f"      {alias}: rumPageloadEventsAdaptiveGroups(\n"
+            f"        limit: 1\n"
+            f"        filter: {gql_literal(filt)}\n"
+            f"      ) {{\n"
+            f"        sum {{\n"
+            f"          visits\n"
+            f"        }}\n"
+            f"      }}"
+        )
+    joined = "\n".join(fields)
+    return (
+        "query DashboardVisitsDaily {\n"
+        "  viewer {\n"
+        f"    accounts(filter: {{ accountTag: {gql_literal(account_tag)} }}) {{\n"
+        f"{joined}\n"
+        "    }\n"
+        "  }\n"
+        "}"
+    )
 
 
 def graphql_request(token: str, query: str) -> dict[str, Any]:
@@ -210,42 +246,38 @@ def graphql_request(token: str, query: str) -> dict[str, Any]:
     return data
 
 
-def extract_groups(data: dict[str, Any]) -> list[dict[str, Any]]:
+def extract_daily_alias_visits(
+    data: dict[str, Any], days: list[date]
+) -> dict[str, int]:
+    """Parse aliased daily groups → MYT YYYY-MM-DD → visits."""
     try:
         accounts = data["viewer"]["accounts"]
-        if not accounts:
-            return []
-        groups = accounts[0]["rumPageloadEventsAdaptiveGroups"]
-    except (KeyError, IndexError, TypeError) as exc:
+    except (KeyError, TypeError) as exc:
         raise GraphQLError(f"unexpected GraphQL shape: {exc}") from None
-    if groups is None:
-        return []
-    if not isinstance(groups, list):
-        raise GraphQLError("rumPageloadEventsAdaptiveGroups was not a list")
-    return groups
+    if not accounts:
+        return {day.isoformat(): 0 for day in days}
+    account = accounts[0]
+    if not isinstance(account, dict):
+        raise GraphQLError("accounts[0] was not an object")
 
-
-def bucket_visits_by_myt_day(groups: list[dict[str, Any]]) -> dict[str, int]:
-    """Map MYT YYYY-MM-DD → summed unique visits."""
-    by_day: dict[str, int] = {}
-    for group in groups:
-        try:
-            hour_raw = group["dimensions"]["datetimeHour"]
-            visits = group["sum"]["visits"]
-        except (KeyError, TypeError) as exc:
-            raise GraphQLError(f"unexpected group shape: {exc}") from None
-        if hour_raw is None:
+    out: dict[str, int] = {}
+    for day in days:
+        alias = day_alias(day)
+        groups = account.get(alias)
+        if groups is None:
+            out[day.isoformat()] = 0
             continue
-        if isinstance(hour_raw, str):
-            # Cloudflare returns e.g. "2026-12-01T16:00:00Z"
-            hour_dt = datetime.fromisoformat(hour_raw.replace("Z", "+00:00"))
-        else:
-            raise GraphQLError(f"datetimeHour type {type(hour_raw)!r} unsupported")
-        if hour_dt.tzinfo is None:
-            hour_dt = hour_dt.replace(tzinfo=UTC)
-        day_key = hour_dt.astimezone(MYT).date().isoformat()
-        by_day[day_key] = by_day.get(day_key, 0) + int(visits or 0)
-    return by_day
+        if not isinstance(groups, list):
+            raise GraphQLError(f"{alias} was not a list")
+        if not groups:
+            out[day.isoformat()] = 0
+            continue
+        try:
+            visits = groups[0]["sum"]["visits"]
+        except (KeyError, TypeError, IndexError) as exc:
+            raise GraphQLError(f"unexpected {alias} group shape: {exc}") from None
+        out[day.isoformat()] = int(visits or 0)
+    return out
 
 
 def fetch_daily_visits(
@@ -255,11 +287,18 @@ def fetch_daily_visits(
     end_day_exclusive: date,
     path: PathSplit | None = None,
 ) -> dict[str, int]:
-    geq, _ = myt_day_bounds(start_day)
-    lt, _ = myt_day_bounds(end_day_exclusive)
-    query = build_series_query(ACCOUNT_TAG, build_filter(site, geq, lt, path=path))
-    data = graphql_request(token, query)
-    return bucket_visits_by_myt_day(extract_groups(data))
+    """Fetch visits with one aliased single-day query per MYT day (batched)."""
+    days = iter_myt_days(start_day, end_day_exclusive)
+    if not days:
+        return {}
+
+    merged: dict[str, int] = {}
+    for offset in range(0, len(days), DAY_QUERY_BATCH_SIZE):
+        batch = days[offset : offset + DAY_QUERY_BATCH_SIZE]
+        query = build_daily_batch_query(ACCOUNT_TAG, site, batch, path=path)
+        data = graphql_request(token, query)
+        merged.update(extract_daily_alias_visits(data, batch))
+    return merged
 
 
 def sum_days(daily: dict[str, int], days: list[str]) -> int:

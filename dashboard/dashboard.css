@@ -37,8 +37,15 @@
 
 .dashboard-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16.5rem, 1fr));
+  grid-template-columns: 1fr;
   gap: 1rem;
+}
+
+/* Page measure is ~48rem; three equal columns keep PoC cards on one desktop row. */
+@media (min-width: 40rem) {
+  .dashboard-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .dashboard-card {
