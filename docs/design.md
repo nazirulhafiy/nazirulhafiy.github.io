@@ -127,18 +127,26 @@ Browser and touch icons use the approved original-photo PFP crop (full compositi
 | `favicon-48.png` | 48×48 PNG |
 | `apple-touch-icon.png` / `favicon-180.png` | 180×180 PNG (identical bytes; HTML declares `apple-touch-icon.png`) |
 
-Public pages declare those links with cache-bust `?v=3`. Do not substitute silhouette marks for the site favicon. `assets/profile.png` is the page portrait / social image and is separate from the favicon set (do not overwrite it when refreshing icons). `tests/test_favicon.py` asserts the approved SHA-256 hashes, ICO↔PNG frame parity, and link presence on templates and built pages.
+Public pages declare those links with cache-bust `?v=3`. Do not substitute silhouette marks for the site favicon. `assets/profile.png` is the page portrait (and the social image on contact / experience / writing index) and is separate from the favicon set (do not overwrite it when refreshing icons). `assets/og-card.png` is the 1200×630 Open Graph / Twitter large-card image for the homepage and dashboard. `tests/test_favicon.py` asserts the approved SHA-256 hashes, ICO↔PNG frame parity, and link presence on templates and built pages.
 
 ### Social sharing (identity pages)
 
-Portfolio identity pages (`/`, `/contact/`, `/experience.html`, `/posts/`) share one Open Graph / Twitter card contract from `scripts/build.py` tokens (`@@SITE_SOCIAL_IMAGE@@`, `@@SITE_TWITTER_CARD@@`, plus title / tagline from `data/site.json`):
+Homepage (`/`) and the dashboard (`/dashboard/`) use a large social card hardcoded in their templates (and rebuilt HTML):
+
+- image: `assets/og-card.png?v=20261203a` (absolute `https://hafiy.my/assets/og-card.png?v=20261203a`, 1200×630 PNG), alt `{title}` from `data/site.json`
+- `og:image:width` / `og:image:height`: `1200` / `630`
+- `twitter:card`: `summary_large_image`
+- homepage keeps site-title / tagline for `og:title` / `og:description` (and Twitter equivalents) from `data/site.json`; browser `<title>` stays `home_document_title` with the long meta description
+- dashboard share/preview text stays page-specific: `og:title` / `twitter:title` = `Analytics`; meta description / `og:description` / `twitter:description` = `Public dashboard to my sites.` Browser `<title>` and on-page heading stay **Site visits**
+
+Other identity pages (`/contact/`, `/experience.html`, `/posts/`) share one Open Graph / Twitter card contract from `scripts/build.py` tokens (`@@SITE_SOCIAL_IMAGE@@`, `@@SITE_TWITTER_CARD@@`, plus title / tagline from `data/site.json`):
 
 - `og:title` / `twitter:title`: `title` from `data/site.json`
 - `og:description` / `twitter:description`: `tagline` from `data/site.json`
 - image: `assets/profile.png?v=2` (absolute `https://hafiy.my/assets/profile.png?v=2`, 1024×1024 PNG), alt `Portrait of {title}`
 - `twitter:card`: `summary` (square portrait; not `summary_large_image`)
 
-Contact also uses the site title for the browser `<title>` and the tagline for meta description. Homepage keeps `home_document_title` / long meta description for the document head while social tags follow the shared contract. Experience and writing index keep page-specific browser titles and search meta descriptions. Individual article pages keep article-specific `og:title` / `og:description` and do not use this identity card. The dashboard (`/dashboard/`) keeps the shared social image / `twitter:card` contract but uses page-specific share/preview text: `og:title` / `twitter:title` = `Analytics`; meta description / `og:description` / `twitter:description` = `Public dashboard to my sites.` Browser `<title>` and on-page heading stay **Site visits**.
+Contact also uses the site title for the browser `<title>` and the tagline for meta description. Experience and writing index keep page-specific browser titles and search meta descriptions. Individual article pages keep article-specific `og:title` / `og:description` and do not use this identity card.
 
 Avoid adding multiple CTAs, badges, or long summaries here.
 
@@ -176,7 +184,7 @@ Experiment links should be simple block links with a title and one-sentence desc
 - Projects bars, in order: `pcds2030.com`, `sde2030.com`, `ai.sarawak.news`, **kracked quest** → `https://polah.app/kracked/`, **sifir sprint** → `https://polah.app/sifir/`, **cat balls** → `https://polah.app/balls/`. Visible game titles are lowercase in source (not CSS `text-transform`), matching the lowercase experiment-domain labels. Experiment-domain thumbs use monochrome local marks derived from each site’s currently declared production-browser favicon (`favicon-production-browser.png`; no coloured logos on the page). Shared solid-S silhouettes after mono are acceptable when that is what the live marks are. Game thumbs under `assets/contact/` (`?v=5`): **kracked quest**, **sifir sprint**, and **cat balls** use the approved monochrome marks shipped as exact asset bytes (no recolour/resize at publish time);
 - phone number is reachable via the Call `tel:` bar; WhatsApp uses the `@nazirulhafiy` username landing (`wa.me/nazirulhafiy`); `contact/nazirul-hafiy.vcf` remains published for direct URL use but is not linked from the contact bars;
 - keep hafiy.my monospace/monochrome light tokens; do not copy third-party branding or invent logos.
-- social sharing follows the shared identity-page card (site title + tagline + `assets/profile.png?v=2`, `twitter:card=summary`); see Social sharing above.
+- social sharing follows the contact / experience / writing-index card (site title + tagline + `assets/profile.png?v=2`, `twitter:card=summary`); see Social sharing above.
 
 ## Navigation
 
