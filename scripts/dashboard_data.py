@@ -18,7 +18,7 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,11 +27,18 @@ ACCOUNT_TAG = "99c162f57189ba66f8baedb6c9d9a2ed"
 MYT = ZoneInfo("Asia/Kuching")
 UTC = timezone.utc
 
-# How many MYT calendar days of RUM history to pull each run (API retention is limited).
-HISTORY_LOOKBACK_DAYS = 90
+# Running Total starts on this MYT calendar day (inclusive). Not a rolling window.
+TOTAL_START = date(2026, 9, 4)
 SERIES_DAYS = 30
+# Re-fetch this many most recent complete MYT days each run (idempotent refresh).
+OVERLAP_DAYS = 10
 # One GraphQL alias per MYT day; batch to keep sampleInterval low (wide windows inflate).
 DAY_QUERY_BATCH_SIZE = 35
+
+FetchFn = Callable[
+    [str, "SiteConfig", date, date, "PathSplit | None"],
+    dict[str, int],
+]
 
 
 @dataclass(frozen=True)
@@ -75,8 +82,22 @@ SITES: tuple[SiteConfig, ...] = (
     ),
 )
 
+
 class GraphQLError(RuntimeError):
     """Raised when Cloudflare GraphQL returns errors or an unexpected shape."""
+
+
+_RETENTION_HINTS = (
+    "retention",
+    "too far",
+    "max duration",
+    "maximum duration",
+    "older than",
+    "time range",
+    "exceed",
+    "outside the allowed",
+    "not available",
+)
 
 
 def myt_now(now: datetime | None = None) -> datetime:
@@ -301,18 +322,153 @@ def fetch_daily_visits(
     return merged
 
 
-def sum_days(daily: dict[str, int], days: list[str]) -> int:
-    return sum(int(daily.get(day, 0)) for day in days)
+def is_retention_error(exc: GraphQLError) -> bool:
+    msg = str(exc).lower()
+    return any(hint in msg for hint in _RETENTION_HINTS)
+
+
+def day_is_queryable(
+    token: str,
+    site: SiteConfig,
+    day: date,
+    path: PathSplit | None = None,
+    *,
+    fetch_fn: FetchFn = fetch_daily_visits,
+) -> bool:
+    """True if Cloudflare accepts a single-day query for this MYT day."""
+    try:
+        fetch_fn(token, site, day, day + timedelta(days=1), path)
+        return True
+    except GraphQLError as exc:
+        if is_retention_error(exc):
+            return False
+        raise
+
+
+def detect_retention_earliest(
+    token: str,
+    site: SiteConfig,
+    today_myt: date,
+    path: PathSplit | None = None,
+    *,
+    fetch_fn: FetchFn = fetch_daily_visits,
+) -> date:
+    """Earliest MYT day still queryable, clamped to TOTAL_START..yesterday."""
+    yesterday = today_myt - timedelta(days=1)
+    if yesterday < TOTAL_START:
+        return TOTAL_START
+
+    if day_is_queryable(token, site, TOTAL_START, path, fetch_fn=fetch_fn):
+        return TOTAL_START
+
+    if not day_is_queryable(token, site, yesterday, path, fetch_fn=fetch_fn):
+        raise GraphQLError(
+            f"Cloudflare retention probe failed even for yesterday "
+            f"({yesterday.isoformat()})"
+        )
+
+    # Binary search first queryable day in (TOTAL_START, yesterday].
+    lo = TOTAL_START + timedelta(days=1)
+    hi = yesterday
+    while lo < hi:
+        mid = lo + (hi - lo) // 2
+        if day_is_queryable(token, site, mid, path, fetch_fn=fetch_fn):
+            hi = mid
+        else:
+            lo = mid + timedelta(days=1)
+    return lo
+
+
+def prune_history(history: dict[str, int]) -> dict[str, int]:
+    """Keep only days on/after TOTAL_START (never drop those once stored)."""
+    start = TOTAL_START.isoformat()
+    kept: dict[str, int] = {}
+    for key, value in history.items():
+        day_key = str(key)
+        if day_key < start:
+            continue
+        kept[day_key] = int(value)
+    return dict(sorted(kept.items()))
 
 
 def merge_history(
     existing: dict[str, int],
     fresh: dict[str, int],
 ) -> dict[str, int]:
+    """Upsert fresh days into existing history; prune pre-TOTAL_START only."""
     merged = {str(k): int(v) for k, v in existing.items()}
     for day, visits in fresh.items():
-        merged[day] = int(visits)
-    return dict(sorted(merged.items()))
+        merged[str(day)] = int(visits)
+    return prune_history(merged)
+
+
+def sum_days(daily: dict[str, int], days: list[str]) -> int:
+    return sum(int(daily.get(day, 0)) for day in days)
+
+
+def plan_fetch_days(
+    prior_history: dict[str, int],
+    today_myt: date,
+    retention_earliest: date,
+) -> list[date]:
+    """Days to (re)fetch: recent overlap + missing days still inside retention."""
+    yesterday = today_myt - timedelta(days=1)
+    if yesterday < TOTAL_START:
+        return []
+
+    fetchable_start = max(TOTAL_START, retention_earliest)
+    if yesterday < fetchable_start:
+        return []
+
+    needed: set[date] = set()
+
+    overlap_start = max(
+        fetchable_start,
+        yesterday - timedelta(days=OVERLAP_DAYS - 1),
+    )
+    needed.update(iter_myt_days(overlap_start, today_myt))
+
+    for day in iter_myt_days(fetchable_start, today_myt):
+        if day.isoformat() not in prior_history:
+            needed.add(day)
+
+    return sorted(needed)
+
+
+def metrics_from_history(
+    history: dict[str, int],
+    today_myt: date,
+    *,
+    note: str | None = None,
+) -> "SeriesResult":
+    """Derive yesterday / 7d / 30d / Total from stored history (TOTAL_START..yesterday)."""
+    history = prune_history(history)
+    yesterday = today_myt - timedelta(days=1)
+    yesterday_key = yesterday.isoformat()
+
+    days_7 = [
+        (today_myt - timedelta(days=offset)).isoformat() for offset in range(7, 0, -1)
+    ]
+    days_30 = [
+        (today_myt - timedelta(days=offset)).isoformat()
+        for offset in range(SERIES_DAYS, 0, -1)
+    ]
+
+    total = 0
+    if yesterday >= TOTAL_START:
+        for day in iter_myt_days(TOTAL_START, today_myt):
+            total += int(history.get(day.isoformat(), 0))
+
+    return SeriesResult(
+        yesterday=int(history.get(yesterday_key, 0)),
+        last_7_days=sum_days(history, days_7),
+        last_30_days=sum_days(history, days_30),
+        total=total,
+        total_since=TOTAL_START.isoformat(),
+        daily_30=[{"date": d, "visits": int(history.get(d, 0))} for d in days_30],
+        history=history,
+        note=note,
+    )
 
 
 @dataclass
@@ -333,7 +489,7 @@ def empty_series(note: str | None = None) -> SeriesResult:
         last_7_days=0,
         last_30_days=0,
         total=0,
-        total_since=None,
+        total_since=TOTAL_START.isoformat(),
         daily_30=[],
         history={},
         note=note,
@@ -346,9 +502,11 @@ def build_series(
     today_myt: date,
     prior_history: dict[str, int],
     path: PathSplit | None = None,
+    *,
+    fetch_fn: FetchFn = fetch_daily_visits,
+    retention_earliest: date | None = None,
 ) -> SeriesResult:
     if path is not None and not path.tracking:
-        # Graceful zero state for beacons that are not live yet.
         days_30 = [
             (today_myt - timedelta(days=offset)).isoformat()
             for offset in range(SERIES_DAYS, 0, -1)
@@ -358,38 +516,39 @@ def build_series(
             last_7_days=0,
             last_30_days=0,
             total=0,
-            total_since=None,
+            total_since=TOTAL_START.isoformat(),
             daily_30=[{"date": d, "visits": 0} for d in days_30],
             history={},
             note="tracking starts soon",
         )
 
-    start_day = today_myt - timedelta(days=HISTORY_LOOKBACK_DAYS)
-    fresh = fetch_daily_visits(token, site, start_day, today_myt, path=path)
-    history = merge_history(prior_history, fresh)
+    kept_prior = prune_history(prior_history)
+    if retention_earliest is None:
+        retention_earliest = detect_retention_earliest(
+            token, site, today_myt, path, fetch_fn=fetch_fn
+        )
 
-    yesterday = (today_myt - timedelta(days=1)).isoformat()
-    days_7 = [
-        (today_myt - timedelta(days=offset)).isoformat() for offset in range(7, 0, -1)
-    ]
-    days_30 = [
-        (today_myt - timedelta(days=offset)).isoformat()
-        for offset in range(SERIES_DAYS, 0, -1)
-    ]
+    to_fetch = plan_fetch_days(kept_prior, today_myt, retention_earliest)
+    fresh: dict[str, int] = {}
+    if to_fetch:
+        # Fetch as contiguous batches where possible, but plan_fetch_days may
+        # return a sparse set — group into contiguous runs.
+        run_start = to_fetch[0]
+        prev = to_fetch[0]
+        for day in to_fetch[1:] + [None]:  # type: ignore[list-item]
+            if day is not None and day == prev + timedelta(days=1):
+                prev = day
+                continue
+            fresh.update(
+                fetch_fn(token, site, run_start, prev + timedelta(days=1), path)
+            )
+            if day is None:
+                break
+            run_start = day
+            prev = day
 
-    total_since = min(history.keys()) if history else None
-    total = sum(history.values()) if history else 0
-
-    return SeriesResult(
-        yesterday=int(history.get(yesterday, 0)),
-        last_7_days=sum_days(history, days_7),
-        last_30_days=sum_days(history, days_30),
-        total=total,
-        total_since=total_since,
-        daily_30=[{"date": d, "visits": int(history.get(d, 0))} for d in days_30],
-        history=history,
-        note=None,
-    )
+    history = merge_history(kept_prior, fresh)
+    return metrics_from_history(history, today_myt)
 
 
 def load_existing(path: Path) -> dict[str, Any]:
@@ -462,10 +621,32 @@ def series_to_dict(series: SeriesResult, *, include_history: bool = True) -> dic
     return payload
 
 
-def build_payload(token: str, existing: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
+DATA_NOTE = (
+    "Numbers are approximate Cloudflare Web Analytics (RUM) unique visits; "
+    "bots and Linux user-agents are excluded. Total is a running sum of "
+    f"complete MYT days from {TOTAL_START.isoformat()} through yesterday, "
+    "kept in per-day history as API retention rolls forward."
+)
+
+
+def build_payload(
+    token: str,
+    existing: dict[str, Any],
+    now: datetime | None = None,
+    *,
+    fetch_fn: FetchFn = fetch_daily_visits,
+    retention_earliest: date | None = None,
+) -> dict[str, Any]:
     now_myt = myt_now(now)
     today = now_myt.date()
     sites_out: list[dict[str, Any]] = []
+
+    # Probe retention once with the first site (same account / dataset).
+    probed = retention_earliest
+    if probed is None and SITES:
+        probed = detect_retention_earliest(
+            token, SITES[0], today, fetch_fn=fetch_fn
+        )
 
     for site in SITES:
         series = build_series(
@@ -473,6 +654,8 @@ def build_payload(token: str, existing: dict[str, Any], now: datetime | None = N
             site,
             today,
             prior_site_history(existing, site.id),
+            fetch_fn=fetch_fn,
+            retention_earliest=probed,
         )
         entry: dict[str, Any] = {
             "id": site.id,
@@ -489,6 +672,8 @@ def build_payload(token: str, existing: dict[str, Any], now: datetime | None = N
                     today,
                     prior_path_history(existing, site.id, path.id),
                     path=path,
+                    fetch_fn=fetch_fn,
+                    retention_earliest=probed,
                 )
                 path_entries.append(
                     {
@@ -505,12 +690,9 @@ def build_payload(token: str, existing: dict[str, Any], now: datetime | None = N
         "timezone": "Asia/Kuching",
         "status": "ok",
         "account_tag": ACCOUNT_TAG,
+        "total_start": TOTAL_START.isoformat(),
         "filters": {"bot": 0, "userAgentOS_neq": "Linux"},
-        "note": (
-            "Numbers are approximate Cloudflare Web Analytics (RUM) estimates; "
-            "bots and Linux user-agents are excluded. Totals accumulate from "
-            "per-day history kept in this file as RUM retention rolls forward."
-        ),
+        "note": DATA_NOTE,
         "sites": sites_out,
     }
 
@@ -532,7 +714,7 @@ def placeholder_payload(now: datetime | None = None) -> dict[str, Any]:
             "last_7_days": None,
             "last_30_days": None,
             "total": None,
-            "total_since": None,
+            "total_since": TOTAL_START.isoformat(),
             "daily_30": [{"date": d, "visits": None} for d in days_30],
             "history": {},
             "note": "awaiting first data refresh",
@@ -546,7 +728,7 @@ def placeholder_payload(now: datetime | None = None) -> dict[str, Any]:
                     "last_7_days": None,
                     "last_30_days": None,
                     "total": None,
-                    "total_since": None,
+                    "total_since": TOTAL_START.isoformat(),
                     "daily_30": [{"date": d, "visits": None} for d in days_30],
                     "history": {},
                     "note": (
@@ -563,13 +745,69 @@ def placeholder_payload(now: datetime | None = None) -> dict[str, Any]:
         "timezone": "Asia/Kuching",
         "status": "placeholder",
         "account_tag": ACCOUNT_TAG,
+        "total_start": TOTAL_START.isoformat(),
         "filters": {"bot": 0, "userAgentOS_neq": "Linux"},
         "note": (
             "Placeholder skeleton — run scripts/dashboard_data.py with "
-            "CLOUDFLARE_ANALYTICS_TOKEN to fill real numbers. Numbers will be "
-            "approximate Cloudflare Web Analytics (RUM) estimates; bots and "
-            "Linux user-agents are excluded."
+            "CLOUDFLARE_ANALYTICS_TOKEN to fill real numbers. "
+            + DATA_NOTE
         ),
+        "sites": sites_out,
+    }
+
+
+def migrate_running_total_payload(
+    payload: dict[str, Any],
+    *,
+    today_myt: date | None = None,
+) -> dict[str, Any]:
+    """Recompute metrics from stored history for TOTAL_START running totals."""
+    if today_myt is None:
+        # Seed files end at a complete yesterday; infer from max history date + 1.
+        max_day: date | None = None
+        for site in payload.get("sites") or []:
+            if not isinstance(site, dict):
+                continue
+            for key in (site.get("history") or {}):
+                try:
+                    day = date.fromisoformat(str(key))
+                except ValueError:
+                    continue
+                if max_day is None or day > max_day:
+                    max_day = day
+        today_myt = (max_day + timedelta(days=1)) if max_day else myt_now().date()
+
+    sites_out: list[dict[str, Any]] = []
+    for site in payload.get("sites") or []:
+        if not isinstance(site, dict):
+            continue
+        cleaned: dict[str, int] = {}
+        for k, v in (site.get("history") or {}).items():
+            try:
+                cleaned[str(k)] = int(v)
+            except (TypeError, ValueError):
+                continue
+        series = metrics_from_history(cleaned, today_myt)
+        entry = {
+            "id": site.get("id"),
+            "name": site.get("name"),
+            "url": site.get("url"),
+            **series_to_dict(series),
+        }
+        if site.get("note"):
+            entry["note"] = site["note"]
+        sites_out.append(entry)
+
+    generated = payload.get("generated_at")
+    return {
+        "generated_at": generated,
+        "timezone": payload.get("timezone") or "Asia/Kuching",
+        "status": payload.get("status") or "ok",
+        "account_tag": payload.get("account_tag") or ACCOUNT_TAG,
+        "total_start": TOTAL_START.isoformat(),
+        "filters": payload.get("filters")
+        or {"bot": 0, "userAgentOS_neq": "Linux"},
+        "note": DATA_NOTE,
         "sites": sites_out,
     }
 
@@ -598,6 +836,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="write skeleton data.json without calling the API",
     )
+    parser.add_argument(
+        "--migrate-seed",
+        type=Path,
+        help="migrate a dry-run JSON into running-total shape without calling the API",
+    )
     return parser.parse_args(argv)
 
 
@@ -615,11 +858,27 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
+    if args.migrate_seed is not None:
+        seed_path = args.migrate_seed
+        if not seed_path.is_absolute():
+            seed_path = ROOT / seed_path
+        raw = json.loads(seed_path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            print("migrate-seed file must be a JSON object", file=sys.stderr)
+            return 2
+        payload = migrate_running_total_payload(raw)
+        changed = write_json(out_path, payload)
+        print(
+            f"Migrated seed {'(changed)' if changed else '(unchanged)'} → "
+            f"{out_path.relative_to(ROOT)}"
+        )
+        return 0
+
     token = os.environ.get("CLOUDFLARE_ANALYTICS_TOKEN", "").strip()
     if not token:
         print(
             "CLOUDFLARE_ANALYTICS_TOKEN is required "
-            "(or pass --placeholder for a skeleton file).",
+            "(or pass --placeholder / --migrate-seed).",
             file=sys.stderr,
         )
         return 2

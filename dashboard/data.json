@@ -3,11 +3,12 @@
   "timezone": "Asia/Kuching",
   "status": "ok",
   "account_tag": "99c162f57189ba66f8baedb6c9d9a2ed",
+  "total_start": "2026-09-04",
   "filters": {
     "bot": 0,
     "userAgentOS_neq": "Linux"
   },
-  "note": "Numbers are approximate Cloudflare Web Analytics (RUM) estimates; bots and Linux user-agents are excluded. Totals accumulate from per-day history kept in this file as RUM retention rolls forward.",
+  "note": "Numbers are approximate Cloudflare Web Analytics (RUM) unique visits; bots and Linux user-agents are excluded. Total is a running sum of complete MYT days from 2026-09-04 through yesterday, kept in per-day history as API retention rolls forward.",
   "sites": [
     {
       "id": "hafiy.my",
