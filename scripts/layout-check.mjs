@@ -27,6 +27,7 @@ const PAGES = [
   { name: 'experience', path: '/experience.html' },
   { name: 'posts', path: '/posts/' },
   { name: 'contact', path: '/contact/' },
+  { name: 'dashboard', path: '/dashboard/' },
 ]
 
 const TOLERANCE_PX = 1
@@ -103,6 +104,15 @@ function describeFailures(failures) {
     }
     if (failure.kind === 'theme-not-light') {
       return `  theme not light: ${failure.detail}`
+    }
+    if (failure.kind === 'dashboard-cards' || failure.kind === 'dashboard-trend') {
+      return `  dashboard: ${failure.detail}`
+    }
+    if (failure.kind === 'dashboard-trend-align') {
+      return `  dashboard trend align: ${failure.detail}`
+    }
+    if (failure.kind === 'dashboard-note') {
+      return `  dashboard note: ${failure.detail}`
     }
     return `  ${JSON.stringify(failure)}`
   })
@@ -289,8 +299,78 @@ async function openPage(context, pageDef, port) {
   const url = siteUrl(port, pageDef.path)
   await page.goto(url, { waitUntil: 'domcontentloaded' })
   await page.locator('main#content').waitFor({ timeout: 15_000 })
+  if (pageDef.name === 'dashboard') {
+    await page.locator('.dashboard-card').first().waitFor({ timeout: 15_000 })
+  }
   await settle(page)
   return page
+}
+
+/** Cheap PoC check: three cards, no opening notes, trends share a baseline. */
+async function assertDashboardTrends(page, viewportWidth) {
+  return page.evaluate(
+    ({ tolerance, width }) => {
+      const cards = [...document.querySelectorAll('.dashboard-card')]
+      if (cards.length !== 3) {
+        return [
+          {
+            kind: 'dashboard-cards',
+            detail: `expected 3 cards, found ${cards.length}`,
+          },
+        ]
+      }
+      if (document.querySelector('.dashboard-card-note')) {
+        return [
+          {
+            kind: 'dashboard-note',
+            detail: 'opening note must not render on the page',
+          },
+        ]
+      }
+      const samples = cards.map((card) => {
+        const trend = card.querySelector('.dashboard-trend')
+        if (!trend) return null
+        const cardRect = card.getBoundingClientRect()
+        const trendRect = trend.getBoundingClientRect()
+        return {
+          top: trendRect.top,
+          offset: trendRect.top - cardRect.top,
+        }
+      })
+      if (samples.some((sample) => !sample)) {
+        return [
+          {
+            kind: 'dashboard-trend',
+            detail: 'missing .dashboard-trend in a card',
+          },
+        ]
+      }
+      const failures = []
+      // 40rem grid breakpoint — desktop row shares one absolute baseline.
+      if (width >= 640) {
+        const tops = samples.map((sample) => sample.top)
+        const delta = Math.max(...tops) - Math.min(...tops)
+        if (delta > tolerance) {
+          failures.push({
+            kind: 'dashboard-trend-align',
+            detail: `desktop trend tops differ by ${delta.toFixed(1)}px`,
+          })
+        }
+      } else {
+        // Mobile stack: same offset from each card top (shared anatomy).
+        const offsets = samples.map((sample) => sample.offset)
+        const delta = Math.max(...offsets) - Math.min(...offsets)
+        if (delta > tolerance) {
+          failures.push({
+            kind: 'dashboard-trend-align',
+            detail: `mobile trend offsets differ by ${delta.toFixed(1)}px`,
+          })
+        }
+      }
+      return failures
+    },
+    { tolerance: TOLERANCE_PX, width: viewportWidth },
+  )
 }
 
 async function runBrowser(name, port) {
@@ -313,6 +393,9 @@ async function runBrowser(name, port) {
               found.push(...(await assertLightTheme(page)))
               const boxes = await page.locator('[data-box]').count()
               if (boxes < 1) found.push({ kind: 'missing-markers' })
+              if (pageDef.name === 'dashboard') {
+                found.push(...(await assertDashboardTrends(page, viewport.width)))
+              }
               if (found.length > 0) {
                 failures.push({
                   browser: name,

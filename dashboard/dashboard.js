@@ -210,9 +210,7 @@
   }
 
   function card(site, data) {
-    var note = site.note
-      ? '<p class="dashboard-card-note">' + escapeHtml(site.note) + "</p>"
-      : "";
+    // Opening-balance notes stay in data.json / docs — never render on the page.
     var href = site.url || "#";
     var name = site.name || siteId(site) || "site";
     var id = siteId(site);
@@ -244,7 +242,6 @@
       '<p class="dashboard-trend-label">30-day trend</p>' +
       sparkline(daily) +
       "</div>" +
-      note +
       "</article>"
     );
   }
