@@ -1,9 +1,9 @@
-# Nightly Cloudflare Web Analytics → dashboard/data.json (00:00 MYT = 16:00 UTC).
+# Nightly Cloudflare Web Analytics → dashboard/data.json (06:00 MYT = 22:00 UTC).
 name: dashboard data
 
 on:
   schedule:
-    - cron: "0 16 * * *"
+    - cron: "0 22 * * *"
   workflow_dispatch:
 
 permissions:

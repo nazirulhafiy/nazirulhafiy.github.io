@@ -6,7 +6,7 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -172,6 +172,31 @@ class NightlyPlanTests(unittest.TestCase):
             earliest, date(2026, 12, 19) - timedelta(days=dd.BACKFILL_CAP_DAYS - 1)
         )
         self.assertGreaterEqual(earliest, dd.DAILY_START)
+
+    def test_2200_utc_run_saves_previous_full_myt_day_only(self) -> None:
+        # cron "0 22 * * *" = 22:00 UTC = 06:00 MYT on calendar day D.
+        # Must persist D-1 (00:00–23:59 MYT), never partial day D.
+        now_utc = datetime(2026, 12, 3, 22, 0, tzinfo=timezone.utc)
+        now_myt = dd.myt_now(now_utc)
+        self.assertEqual(now_myt.date(), date(2026, 12, 4))
+        self.assertEqual(now_myt.hour, 6)
+
+        planned = dd.plan_nightly_days({}, now_myt.date())
+        self.assertEqual(planned[-1], date(2026, 12, 3))
+        self.assertNotIn(date(2026, 12, 4), planned)
+
+        payload = dd.run_refresh(
+            "tok",
+            {},
+            now=now_utc,
+            fetch_fn=_fake_fetch_constant(5),
+        )
+        by_site = dd.parse_rows(payload)
+        hafiy = by_site["hafiy.my"]
+        self.assertEqual(hafiy.get("2026-12-03"), 5)
+        self.assertNotIn("2026-12-04", hafiy)
+        metrics = next(s for s in payload["sites"] if s["site"] == "hafiy.my")
+        self.assertEqual(metrics["yesterday"], 5)
 
 
 class SeedHistoryTests(unittest.TestCase):

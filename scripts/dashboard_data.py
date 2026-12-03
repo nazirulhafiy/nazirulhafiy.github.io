@@ -35,6 +35,7 @@ DAILY_START = date(2026, 12, 3)
 OPENING_BALANCE_THROUGH = date(2026, 12, 2)
 SERIES_DAYS = 30
 # Nightly backfill of missing post-DAILY_START days, capped.
+# Scheduled at 06:00 MYT (22:00 UTC); "yesterday" is still the previous full MYT day.
 BACKFILL_CAP_DAYS = 7
 DAY_QUERY_BATCH_SIZE = 35
 
@@ -466,6 +467,8 @@ def plan_nightly_days(
     - Backfill missing days inside a ≤ BACKFILL_CAP_DAYS window.
     - Never re-pull an already-saved day except yesterday or --date.
     - Never touch frozen pre-DAILY_START rows.
+    - A 06:00 MYT (22:00 UTC) run on day D still targets D-1 only; the
+      half-open window ends at today_myt so partial day D is never fetched.
     """
     yesterday = today_myt - timedelta(days=1)
     if yesterday < DAILY_START and force_date is None:
