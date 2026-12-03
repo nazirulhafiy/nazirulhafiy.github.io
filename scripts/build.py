@@ -32,6 +32,7 @@ OUTPUTS: dict[str, str] = {
     "experience.html": "experience.html",
     "404.html": "404.html",
     "contact/index.html": "contact/index.html",
+    "dashboard/index.html": "dashboard/index.html",
     "posts/index.html": "posts/index.html",
     "posts/agentic-ai-force-multiplier.html": "posts/agentic-ai-force-multiplier.html",
     "posts/becoming-ai-native.html": "posts/becoming-ai-native.html",

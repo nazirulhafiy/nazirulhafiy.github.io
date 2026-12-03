@@ -1,0 +1,354 @@
+#!/usr/bin/env python3
+"""Unit tests for dashboard Cloudflare query building and opening balances."""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import dashboard_data as dd  # noqa: E402
+
+MYT = ZoneInfo("Asia/Kuching")
+
+
+def _fake_fetch_constant(value: int = 5):
+    def fake_fetch(token, site, start, end, path=None):
+        out = {}
+        day = start
+        while day < end:
+            out[day.isoformat()] = value
+            day += timedelta(days=1)
+        return out
+
+    return fake_fetch
+
+
+class DashboardQueryBuilderTests(unittest.TestCase):
+    def test_myt_day_bounds_are_utc_1600z(self) -> None:
+        geq, lt = dd.myt_day_bounds(date(2026, 12, 2))
+        self.assertEqual(geq, "2026-12-01T16:00:00Z")
+        self.assertEqual(lt, "2026-12-02T16:00:00Z")
+
+    def test_daily_batch_query_emits_one_filter_per_myt_day(self) -> None:
+        site = dd.SITES[0]
+        days = [date(2026, 12, 1), date(2026, 12, 2), date(2026, 12, 3)]
+        query = dd.build_daily_batch_query(dd.ACCOUNT_TAG, site, days)
+
+        for day in days:
+            alias = dd.day_alias(day)
+            self.assertIn(f"{alias}: rumPageloadEventsAdaptiveGroups(", query)
+            geq, lt = dd.myt_day_bounds(day)
+            self.assertIn(f'datetime_geq: "{geq}"', query)
+            self.assertIn(f'datetime_lt: "{lt}"', query)
+
+        self.assertEqual(query.count("rumPageloadEventsAdaptiveGroups("), 3)
+        self.assertEqual(len(__import__("re").findall(r"\bbot: 0\b", query)), 3)
+        self.assertIn('requestHost_in: ["hafiy.my", "www.hafiy.my"]', query)
+        self.assertNotIn("datetimeHour", query)
+
+
+class OpeningBalanceConfigTests(unittest.TestCase):
+    def test_each_site_opening_start_is_honoured(self) -> None:
+        expected = {
+            "hafiy.my": date(2026, 10, 17),
+            "pcds2030.com": date(2026, 9, 3),
+            "sde2030.com": date(2026, 8, 20),
+        }
+        self.assertEqual(set(expected), {s.id for s in dd.SITES})
+        for site in dd.SITES:
+            with self.subTest(site=site.id):
+                self.assertEqual(site.opening.start, expected[site.id])
+                self.assertEqual(site.opening.through, dd.OPENING_BALANCE_THROUGH)
+                self.assertEqual(
+                    site.opening.value, dd.OPENING_BALANCE_VALUES[site.id]
+                )
+                # Seed history must never start before this site's opening start.
+                seed_days = dd.plan_seed_history_days(site)
+                self.assertTrue(seed_days)
+                self.assertGreaterEqual(seed_days[0], site.opening.start)
+                self.assertEqual(seed_days[-1], dd.OPENING_BALANCE_THROUGH)
+                self.assertLess(seed_days[-1], dd.DAILY_START)
+
+    def test_opening_balance_values_match_maintainer_bot(self) -> None:
+        self.assertEqual(dd.OPENING_BALANCE_VALUES["hafiy.my"], 190)
+        self.assertEqual(dd.OPENING_BALANCE_VALUES["pcds2030.com"], 3110)
+        self.assertEqual(dd.OPENING_BALANCE_VALUES["sde2030.com"], 470)
+
+    def test_sde_opening_note_documents_query_cap(self) -> None:
+        sde = next(s for s in dd.SITES if s.id == "sde2030.com")
+        self.assertIn("93-day", sde.opening.note)
+
+
+class MetricsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.site = dd.SITES[0]  # hafiy.my, opening 190 from 2026-10-17
+        self.today = date(2026, 12, 4)  # after first nightly day
+        self.now = datetime(2026, 12, 4, 0, 5, tzinfo=MYT)
+
+    def test_total_is_opening_plus_rows_from_daily_start(self) -> None:
+        daily = {
+            "2026-12-01": 99,  # frozen / pre-daily — ignored for Total
+            "2026-12-02": 88,  # through day — ignored for Total
+            "2026-12-03": 7,  # counts
+        }
+        metrics = dd.compute_site_metrics(self.site, daily, self.today)
+        self.assertEqual(metrics["openingBalance"]["value"], 190)
+        self.assertEqual(metrics["openingBalance"]["start"], "2026-10-17")
+        self.assertEqual(metrics["openingBalance"]["through"], "2026-12-02")
+        self.assertEqual(metrics["total"], 190 + 7)
+        self.assertEqual(metrics["yesterday"], 7)
+
+    def test_until_first_nightly_total_equals_opening(self) -> None:
+        # On 2026-12-03 before any Dec-3 row exists, Total = opening only.
+        metrics = dd.compute_site_metrics(self.site, {}, date(2026, 12, 3))
+        self.assertEqual(metrics["total"], 190)
+        self.assertEqual(metrics["yesterday"], 0)
+
+
+class NightlyPlanTests(unittest.TestCase):
+    def test_nightly_fetches_yesterday_and_missing_gaps(self) -> None:
+        today = date(2026, 12, 10)
+        # Window is 2026-12-03 .. 2026-12-09 (7 days ending yesterday).
+        existing = {
+            "2026-11-20": 1,  # frozen — never re-fetched by nightly
+            "2026-12-03": 2,
+            # gap 2026-12-04 inside window
+            "2026-12-05": 3,
+        }
+        planned = dd.plan_nightly_days(existing, today)
+        keys = {d.isoformat() for d in planned}
+        self.assertIn("2026-12-09", keys)  # just-ended day
+        self.assertIn("2026-12-04", keys)  # missing gap inside 7d window
+        self.assertIn("2026-12-06", keys)
+        self.assertNotIn("2026-11-20", keys)
+        self.assertNotIn("2026-12-03", keys)  # already saved, not yesterday
+        self.assertNotIn("2026-12-05", keys)
+
+    def test_nightly_before_daily_start_is_empty(self) -> None:
+        planned = dd.plan_nightly_days({}, date(2026, 12, 2))
+        self.assertEqual(planned, [])
+
+    def test_force_date_overrides(self) -> None:
+        planned = dd.plan_nightly_days(
+            {"2026-12-03": 1},
+            date(2026, 12, 10),
+            force_date=date(2026, 12, 3),
+        )
+        self.assertEqual(planned, [date(2026, 12, 3)])
+
+    def test_backfill_cap_limits_how_far_back(self) -> None:
+        today = date(2026, 12, 20)
+        # No post-DAILY_START rows — would want everything since DAILY_START,
+        # but cap keeps it near yesterday.
+        planned = dd.plan_nightly_days({}, today)
+        self.assertTrue(planned)
+        self.assertEqual(planned[-1], date(2026, 12, 19))
+        earliest = planned[0]
+        self.assertGreaterEqual(
+            earliest, date(2026, 12, 19) - timedelta(days=dd.BACKFILL_CAP_DAYS - 1)
+        )
+        self.assertGreaterEqual(earliest, dd.DAILY_START)
+
+
+class SeedHistoryTests(unittest.TestCase):
+    def test_seed_respects_site_start_floor(self) -> None:
+        # ~30d window ending OPENING_BALANCE_THROUGH, never before site start.
+        hafiy = next(s for s in dd.SITES if s.id == "hafiy.my")
+        days = dd.plan_seed_history_days(hafiy)
+        expected_start = max(
+            hafiy.opening.start,
+            dd.OPENING_BALANCE_THROUGH - timedelta(days=dd.SERIES_DAYS - 1),
+        )
+        self.assertEqual(days[0], expected_start)
+        self.assertEqual(days[-1], date(2026, 12, 2))
+        self.assertGreaterEqual(days[0], hafiy.opening.start)
+
+    def test_seed_history_fills_missing_only_and_freezes(self) -> None:
+        def fake_fetch(token, site, start, end, path=None):
+            out = {}
+            day = start
+            while day < end:
+                out[day.isoformat()] = 3
+                day += timedelta(days=1)
+            return out
+
+        existing = {
+            "rows": [
+                {"site": "hafiy.my", "date": "2026-11-15", "visits": 9},
+            ]
+        }
+        payload = dd.run_refresh(
+            "tok",
+            existing,
+            now=datetime(2026, 12, 3, 12, 0, tzinfo=MYT),
+            seed_history=True,
+            fetch_fn=fake_fetch,
+        )
+        by_site = dd.parse_rows(payload)
+        hafiy = by_site["hafiy.my"]
+        # Existing frozen day kept (not overwritten).
+        self.assertEqual(hafiy["2026-11-15"], 9)
+        # Other seed days inside the ~30d window filled.
+        self.assertEqual(hafiy["2026-11-16"], 3)
+        self.assertEqual(hafiy["2026-12-02"], 3)
+        # Never writes on/after DAILY_START during seed-history.
+        self.assertNotIn("2026-12-03", hafiy)
+
+    def test_seed_does_not_start_before_site_opening(self) -> None:
+        for site in dd.SITES:
+            with self.subTest(site=site.id):
+                days = dd.plan_seed_history_days(site)
+                self.assertGreaterEqual(days[0], site.opening.start)
+
+    def test_seed_clamps_to_late_opening_start(self) -> None:
+        late = dd.SiteConfig(
+            id="late.test",
+            name="late.test",
+            site_tag="x",
+            opening=dd.OpeningBalance(
+                value=1,
+                start=date(2026, 11, 20),
+                through=dd.OPENING_BALANCE_THROUGH,
+            ),
+        )
+        days = dd.plan_seed_history_days(late)
+        self.assertEqual(days[0], date(2026, 11, 20))
+        self.assertEqual(days[-1], date(2026, 12, 2))
+
+    def test_seed_noop_preserves_generated_at(self) -> None:
+        def boom(token, site, start, end, path=None):
+            raise AssertionError("seed no-op must not fetch")
+
+        # Fully seeded ~30d window for every site.
+        rows = []
+        for site in dd.SITES:
+            for day in dd.plan_seed_history_days(site):
+                rows.append(
+                    {"site": site.id, "date": day.isoformat(), "visits": 1}
+                )
+        existing = {
+            "generatedAt": "2026-12-03T12:00:07+08:00",
+            "rows": rows,
+        }
+        payload = dd.run_refresh(
+            "tok",
+            existing,
+            now=datetime(2026, 12, 3, 15, 0, tzinfo=MYT),
+            seed_history=True,
+            fetch_fn=boom,
+        )
+        self.assertEqual(payload["generatedAt"], "2026-12-03T12:00:07+08:00")
+        self.assertEqual(payload["rows"], dd.flatten_rows(dd.parse_rows(existing)))
+
+
+class RefreshIdempotencyTests(unittest.TestCase):
+    def test_rerun_does_not_double_count(self) -> None:
+        now = datetime(2026, 12, 4, 0, 5, tzinfo=MYT)
+        first = dd.run_refresh(
+            "tok",
+            {},
+            now=now,
+            fetch_fn=_fake_fetch_constant(5),
+        )
+        second = dd.run_refresh(
+            "tok",
+            first,
+            now=now,
+            fetch_fn=_fake_fetch_constant(5),
+        )
+        self.assertEqual(first["rows"], second["rows"])
+        for a, b in zip(first["sites"], second["sites"]):
+            self.assertEqual(a["total"], b["total"])
+            self.assertEqual(a["openingBalance"]["value"], b["openingBalance"]["value"])
+
+    def test_nightly_does_not_overwrite_non_yesterday_saved_rows(self) -> None:
+        now = datetime(2026, 12, 5, 0, 5, tzinfo=MYT)
+        existing = {
+            "rows": [
+                {"site": "hafiy.my", "date": "2026-12-03", "visits": 11},
+            ]
+        }
+
+        def fake_fetch(token, site, start, end, path=None):
+            out = {}
+            day = start
+            while day < end:
+                out[day.isoformat()] = 99
+                day += timedelta(days=1)
+            return out
+
+        payload = dd.run_refresh("tok", existing, now=now, fetch_fn=fake_fetch)
+        by_site = dd.parse_rows(payload)
+        # 2026-12-03 kept; yesterday 2026-12-04 overwritten/filled with 99.
+        self.assertEqual(by_site["hafiy.my"]["2026-12-03"], 11)
+        self.assertEqual(by_site["hafiy.my"]["2026-12-04"], 99)
+
+    def test_failed_fetch_does_not_wipe_existing_file(self) -> None:
+        existing = dd.empty_payload(now=datetime(2026, 12, 3, 12, 0, tzinfo=MYT))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "data.json"
+            dd.write_json(path, existing)
+            before = path.read_text(encoding="utf-8")
+
+            def boom(token, site, start, end, path=None):
+                raise dd.GraphQLError("network error calling Cloudflare GraphQL: down")
+
+            with self.assertRaises(dd.GraphQLError):
+                dd.run_refresh(
+                    "tok",
+                    existing,
+                    now=datetime(2026, 12, 4, 0, 5, tzinfo=MYT),
+                    fetch_fn=boom,
+                )
+            after = path.read_text(encoding="utf-8")
+            self.assertEqual(before, after)
+
+
+class SchemaTests(unittest.TestCase):
+    def test_empty_payload_stable_shape(self) -> None:
+        payload = dd.empty_payload(
+            now=datetime(2026, 12, 3, 12, 0, tzinfo=MYT)
+        )
+        self.assertEqual(payload["schemaVersion"], 2)
+        self.assertEqual(payload["dailyStart"], "2026-12-03")
+        self.assertEqual(payload["openingBalanceThrough"], "2026-12-02")
+        self.assertEqual(payload["rows"], [])
+        totals = {s["site"]: s["total"] for s in payload["sites"]}
+        self.assertEqual(totals["hafiy.my"], 190)
+        self.assertEqual(totals["pcds2030.com"], 3110)
+        self.assertEqual(totals["sde2030.com"], 470)
+        sde = next(s for s in payload["sites"] if s["site"] == "sde2030.com")
+        self.assertEqual(
+            sde["openingBalance"]["note"], "sum of 2 queries (93-day cap)"
+        )
+
+
+class DisplayPathTests(unittest.TestCase):
+    def test_display_path_relative_inside_root(self) -> None:
+        inside = dd.ROOT / "dashboard" / "data.json"
+        self.assertEqual(dd.display_path(inside), "dashboard/data.json")
+
+    def test_display_path_absolute_outside_root(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = Path(tmp) / "out.json"
+            shown = dd.display_path(outside)
+            self.assertTrue(Path(shown).is_absolute())
+            self.assertEqual(Path(shown), outside.resolve())
+
+    def test_main_out_outside_repo_does_not_crash_after_write(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "data.json"
+            code = dd.main(["--init", "--out", str(out)])
+            self.assertEqual(code, 0)
+            self.assertTrue(out.is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

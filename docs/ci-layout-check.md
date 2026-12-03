@@ -12,6 +12,7 @@ Pages checked:
 - `/experience.html`
 - `/posts/`
 - `/contact/`
+- `/dashboard/` (waits for `.dashboard-card` after `data.json` render)
 
 Viewports: 375×667, 390×844, 390×680, and 1280×800. Each combination is tested under emulated **light** and **dark** `prefers-color-scheme`. The site is light-only, so both preferences must pass with the same light layout (and computed light tokens).
 
@@ -25,6 +26,8 @@ The script fails when any checked page has:
 - a `[data-one-line]` element that wraps onto more than one line;
 - no `[data-box]` markers on the page;
 - computed theme tokens / `color-scheme` / body background that are not the approved light palette (asserted under both emulated preferences).
+
+On `/dashboard/` only, it also fails when there are not exactly three cards, when an opening-balance note is rendered, or when the three `.dashboard-trend` blocks are misaligned (desktop: absolute tops; mobile: offset from each card top) beyond 1px.
 
 Markers live in `site/templates/` for the homepage, experience page, writing index, and contact hub. Run `python3 scripts/build.py` after changing templates.
 

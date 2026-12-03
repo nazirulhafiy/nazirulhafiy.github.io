@@ -43,6 +43,7 @@ Rules:
 - Experience, writing, and article pages share a header: site name plus a primary nav (Experience, Writing, Experiments). At `38rem` and below the nav becomes a CSS checkbox menu. There is no menu script.
 - The custom GitHub Pages 404 page (`404.html`) uses that same header and footer, with absolute `/…` asset and nav paths so styles and links still resolve when Pages serves the file under a nested missing URL.
 - The contact microsite (`/contact/`) has no site header. It uses a centred portrait, one bio paragraph, stacked rounded-rectangular bars (left square thumbnail + centred title), and a single Projects list that includes public experiment domains plus polah.app play links. It borrows link-hub bar geometry, not third-party branding, and does not change homepage or shared nav on other pages.
+- The site visits page (`/dashboard/`) omits the site header (like `/contact/`), keeps the shared footer, and uses portfolio tokens. Title plus one meta line (`Last updated: <D Mon YYYY, h:mm AM/PM>.` from `data.json` `generatedAt`), then cards in a responsive grid: site name as a normal dashed text link, yesterday / 7d / 30d / total, inline SVG 30-day sparkline. Back link reuses `nav.article-end > a` (“← Back home”) exactly as on `experience.html`. Page-specific rules in `dashboard/dashboard.css`; behaviour in `dashboard/dashboard.js` (fetch `data.json` only).
 - Secondary pages use a centered article-style column.
 - Sections are separated by thin borders and clear headings.
 
@@ -225,9 +226,45 @@ Avoid inflated claims, buzzword-heavy copy, and generic portfolio language.
 
 `/cat-pinball-game/`, `/sifir-sprint/`, and `/kracked-quest/` are published from other repositories. They are not part of this design system. Where those games send visitors, and why, is in `README.md`.
 
+## Site visits dashboard
+
+`/dashboard/` shows approximate unique visits for a small hardcoded site list (PoC: `hafiy.my`, `pcds2030.com`, `sde2030.com`). Site definitions live in `scripts/dashboard_data.py` as one config list (`name`, `siteTag`, `openingBalance` `{value, start, through}`, optional `hosts`, optional path splits) so new sites are a one-line entry later. Opening-balance integers and start dates are edited in one place at the top of that script (`OPENING_BALANCE_VALUES` / `SITE_OPENING_STARTS` / optional `OPENING_BALANCE_NOTES`).
+
+**Data.** Nightly GitHub Actions workflow `.github/workflows/dashboard-data.yml` runs at `cron: "0 16 * * *"` (00:00 MYT) and on `workflow_dispatch`. It calls `python3 scripts/dashboard_data.py --out dashboard/data.json` with `CLOUDFLARE_ANALYTICS_TOKEN` (repo secret). The script queries Cloudflare GraphQL `rumPageloadEventsAdaptiveGroups` / `sum { visits }` for account `99c162f57189ba66f8baedb6c9d9a2ed`, always filtering `{bot:0}` and `{userAgentOS_neq:"Linux"}`, and converts each MYT calendar day to UTC `datetime_geq` / `datetime_lt` (midnight MYT = `…T16:00:00Z`). **Each MYT day is its own aliased field** (`dYYYYMMDD: rumPageloadEventsAdaptiveGroups(limit: 1, …)`) in batches of ~35 aliases — do not query a multi-week window in one field (that raises `sampleInterval` and inflates visits).
+
+**Total semantics (opening balance).** Each site carries a fixed `openingBalance` covering unique visits from that site’s first Cloudflare day through **2026-12-02 (MYT)**:
+
+| site | start | through | value |
+| --- | --- | --- | ---: |
+| `hafiy.my` (incl. `www`) | 2026-10-17 | 2026-12-02 | 190 |
+| `pcds2030.com` | 2026-09-03 | 2026-12-02 | 3110 |
+| `sde2030.com` | 2026-08-20 | 2026-12-02 | 470. Note: `sum of 2 queries (93-day cap)`. |
+
+`dailyStart` = **2026-12-03**. **Total = openingBalance.value + sum of `rows` on/after `dailyStart`.** Pre-`dailyStart` rows (optional sparkline history) do **not** add to Total. Until the first nightly row lands, totals are exactly 190 / 3110 / 470.
+
+**Nightly behaviour.** Each run loads existing `rows`, (re)fetches the MYT day that just ended, and backfills missing days inside a ≤ ~7-day window after `dailyStart`. It never re-pulls an already-saved day except yesterday or an explicit `--date YYYY-MM-DD`. Pre-`dailyStart` rows are frozen after `--seed-history` and are never rewritten by nightly. GraphQL failures abort without rewriting good `data.json`. The workflow commits `dashboard/data.json` only when the file changes (default `GITHUB_TOKEN`, `contents: write`, `github-actions[bot]`). Schema (`schemaVersion: 2`): `generatedAt`, `dailyStart`, `openingBalanceThrough`, `sites[]` (with nested `openingBalance: {value, start, through, note?}`), flat `rows[]` `{site, date, visits}`.
+
+**UI.** No navbar. Title **Site visits**, then one lede from `generatedAt`: `Last updated: <D Mon YYYY, h:mm AM/PM>.` (no MYT suffix on the page). Do not put “unique visits approximate”, “totals since …”, or opening-balance notes (e.g. sde’s `sum of 2 queries (93-day cap)`) on the page — those stay in docs / `data.json`. Three cards in one desktop row (`repeat(3, …)` from `40rem` up; single column below). Each card: linked site name (global dashed text-link style), yesterday / 7d / 30d / total, 30-day SVG trend built from `rows` — flex column with `.dashboard-trend { margin-top: auto }` so the three sparklines share one baseline on desktop and the same in-card offset on mobile. No Open pills, no per-card since line, no footer approximate note. Back home: `nav.article-end > a` matching `experience.html`. Cache-bust: shared `styles.css?v=50`, dashboard assets `dashboard.css?v=5` / `dashboard.js?v=5`. Layout-check covers `/dashboard/` (incl. trend alignment at 390 and desktop).
+
+**Sampling drift / filters.** Numbers are approximate Cloudflare Web Analytics (RUM) unique visits; bots and Linux user-agents are excluded. Even with one aliased query per MYT day, adaptive sampling on older days can make the rolling **30-day** sum drift between runs. Treat the page as approximate, not a ledger.
+
+**Local dry-run / seed.** The VM / agents usually lack the token. Skeleton with opening balances and empty rows: `python3 scripts/dashboard_data.py --init`. Nightly / normal fill:
+
+```sh
+CLOUDFLARE_ANALYTICS_TOKEN='…' python3 scripts/dashboard_data.py --out dashboard/data.json
+```
+
+One-time frozen pre-`dailyStart` sparkline / trend history: the **last 30 MYT days through 2 Dec 2026** (2026-11-03 … 2026-12-02), never before each site’s opening start. Re-running `--seed-history` when those rows are already present is a no-op (does not bump `generatedAt` or rewrite the file).
+
+```sh
+CLOUDFLARE_ANALYTICS_TOKEN='…' python3 scripts/dashboard_data.py --seed-history --out dashboard/data.json
+```
+
+Do not invent production metrics as if they were real. Do **not** put `--seed-history` on the nightly workflow.
+
 ## Analytics
 
-Portfolio pages (home, experience, writing, contact, and the custom 404) get **one** build-time analytics loader from `data/analytics.json`.
+Portfolio pages (home, experience, writing, contact, dashboard, and the custom 404) get **one** build-time analytics loader from `data/analytics.json`.
 
 **Registry.** `data/analytics.json` (kit shape `version: 1`) holds the shared `internal_cookie` (`sn_internal`), fleet `spa` (`false`), and the `hafiy.my` host entry: GA4 `G-JTQGL6WQYW`, Cloudflare Web Analytics token `57920823ff68472c8e325232c7b86127`, aliases `www.hafiy.my` and `nazirulhafiy.github.io`. `scripts/analytics_registry.py` validates the file.
 
@@ -251,7 +288,7 @@ No Content-Security-Policy is set; if one is added, allow `www.googletagmanager.
 
 ## Layout check
 
-Pull requests run a Playwright layout check on `/`, `/experience.html`, `/posts/`, and `/contact/` in Chromium and WebKit. See [ci-layout-check.md](ci-layout-check.md).
+Pull requests run a Playwright layout check on `/`, `/experience.html`, `/posts/`, `/contact/`, and `/dashboard/` in Chromium and WebKit. See [ci-layout-check.md](ci-layout-check.md).
 
 `[data-box]` marks layout regions the check watches for overlap and clipping (for example the homepage hero text column, section headings, and the experience header row). `[data-one-line]` marks copy that must stay on one line at the tested viewports — notably the homepage `.hero-copy` tagline, which broke in Safari when the role line wrapped after a font-size change ([PR #21](https://github.com/nazirulhafiy/nazirulhafiy.github.io/pull/21)), and the contact `.contact-bio` tagline (same site tagline under a narrower hub measure).
 
