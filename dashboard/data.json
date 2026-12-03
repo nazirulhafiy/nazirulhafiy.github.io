@@ -1,0 +1,415 @@
+{
+  "generated_at": null,
+  "timezone": "Asia/Kuching",
+  "status": "placeholder",
+  "account_tag": "99c162f57189ba66f8baedb6c9d9a2ed",
+  "filters": {
+    "bot": 0,
+    "userAgentOS_neq": "Linux"
+  },
+  "note": "Placeholder skeleton — run scripts/dashboard_data.py with CLOUDFLARE_ANALYTICS_TOKEN to fill real numbers. Numbers will be approximate Cloudflare Web Analytics (RUM) estimates; bots and Linux user-agents are excluded.",
+  "sites": [
+    {
+      "id": "hafiy.my",
+      "name": "hafiy.my",
+      "url": "https://hafiy.my/",
+      "yesterday": null,
+      "last_7_days": null,
+      "last_30_days": null,
+      "total": null,
+      "total_since": null,
+      "daily_30": [
+        {
+          "date": "2026-11-03",
+          "visits": null
+        },
+        {
+          "date": "2026-11-04",
+          "visits": null
+        },
+        {
+          "date": "2026-11-05",
+          "visits": null
+        },
+        {
+          "date": "2026-11-06",
+          "visits": null
+        },
+        {
+          "date": "2026-11-07",
+          "visits": null
+        },
+        {
+          "date": "2026-11-08",
+          "visits": null
+        },
+        {
+          "date": "2026-11-09",
+          "visits": null
+        },
+        {
+          "date": "2026-11-10",
+          "visits": null
+        },
+        {
+          "date": "2026-11-11",
+          "visits": null
+        },
+        {
+          "date": "2026-11-12",
+          "visits": null
+        },
+        {
+          "date": "2026-11-13",
+          "visits": null
+        },
+        {
+          "date": "2026-11-14",
+          "visits": null
+        },
+        {
+          "date": "2026-11-15",
+          "visits": null
+        },
+        {
+          "date": "2026-11-16",
+          "visits": null
+        },
+        {
+          "date": "2026-11-17",
+          "visits": null
+        },
+        {
+          "date": "2026-11-18",
+          "visits": null
+        },
+        {
+          "date": "2026-11-19",
+          "visits": null
+        },
+        {
+          "date": "2026-11-20",
+          "visits": null
+        },
+        {
+          "date": "2026-11-21",
+          "visits": null
+        },
+        {
+          "date": "2026-11-22",
+          "visits": null
+        },
+        {
+          "date": "2026-11-23",
+          "visits": null
+        },
+        {
+          "date": "2026-11-24",
+          "visits": null
+        },
+        {
+          "date": "2026-11-25",
+          "visits": null
+        },
+        {
+          "date": "2026-11-26",
+          "visits": null
+        },
+        {
+          "date": "2026-11-27",
+          "visits": null
+        },
+        {
+          "date": "2026-11-28",
+          "visits": null
+        },
+        {
+          "date": "2026-11-29",
+          "visits": null
+        },
+        {
+          "date": "2026-11-30",
+          "visits": null
+        },
+        {
+          "date": "2026-12-01",
+          "visits": null
+        },
+        {
+          "date": "2026-12-02",
+          "visits": null
+        }
+      ],
+      "history": {},
+      "note": "awaiting first data refresh"
+    },
+    {
+      "id": "pcds2030.com",
+      "name": "pcds2030.com",
+      "url": "https://pcds2030.com/",
+      "yesterday": null,
+      "last_7_days": null,
+      "last_30_days": null,
+      "total": null,
+      "total_since": null,
+      "daily_30": [
+        {
+          "date": "2026-11-03",
+          "visits": null
+        },
+        {
+          "date": "2026-11-04",
+          "visits": null
+        },
+        {
+          "date": "2026-11-05",
+          "visits": null
+        },
+        {
+          "date": "2026-11-06",
+          "visits": null
+        },
+        {
+          "date": "2026-11-07",
+          "visits": null
+        },
+        {
+          "date": "2026-11-08",
+          "visits": null
+        },
+        {
+          "date": "2026-11-09",
+          "visits": null
+        },
+        {
+          "date": "2026-11-10",
+          "visits": null
+        },
+        {
+          "date": "2026-11-11",
+          "visits": null
+        },
+        {
+          "date": "2026-11-12",
+          "visits": null
+        },
+        {
+          "date": "2026-11-13",
+          "visits": null
+        },
+        {
+          "date": "2026-11-14",
+          "visits": null
+        },
+        {
+          "date": "2026-11-15",
+          "visits": null
+        },
+        {
+          "date": "2026-11-16",
+          "visits": null
+        },
+        {
+          "date": "2026-11-17",
+          "visits": null
+        },
+        {
+          "date": "2026-11-18",
+          "visits": null
+        },
+        {
+          "date": "2026-11-19",
+          "visits": null
+        },
+        {
+          "date": "2026-11-20",
+          "visits": null
+        },
+        {
+          "date": "2026-11-21",
+          "visits": null
+        },
+        {
+          "date": "2026-11-22",
+          "visits": null
+        },
+        {
+          "date": "2026-11-23",
+          "visits": null
+        },
+        {
+          "date": "2026-11-24",
+          "visits": null
+        },
+        {
+          "date": "2026-11-25",
+          "visits": null
+        },
+        {
+          "date": "2026-11-26",
+          "visits": null
+        },
+        {
+          "date": "2026-11-27",
+          "visits": null
+        },
+        {
+          "date": "2026-11-28",
+          "visits": null
+        },
+        {
+          "date": "2026-11-29",
+          "visits": null
+        },
+        {
+          "date": "2026-11-30",
+          "visits": null
+        },
+        {
+          "date": "2026-12-01",
+          "visits": null
+        },
+        {
+          "date": "2026-12-02",
+          "visits": null
+        }
+      ],
+      "history": {},
+      "note": "awaiting first data refresh"
+    },
+    {
+      "id": "sde2030.com",
+      "name": "sde2030.com",
+      "url": "https://sde2030.com/",
+      "yesterday": null,
+      "last_7_days": null,
+      "last_30_days": null,
+      "total": null,
+      "total_since": null,
+      "daily_30": [
+        {
+          "date": "2026-11-03",
+          "visits": null
+        },
+        {
+          "date": "2026-11-04",
+          "visits": null
+        },
+        {
+          "date": "2026-11-05",
+          "visits": null
+        },
+        {
+          "date": "2026-11-06",
+          "visits": null
+        },
+        {
+          "date": "2026-11-07",
+          "visits": null
+        },
+        {
+          "date": "2026-11-08",
+          "visits": null
+        },
+        {
+          "date": "2026-11-09",
+          "visits": null
+        },
+        {
+          "date": "2026-11-10",
+          "visits": null
+        },
+        {
+          "date": "2026-11-11",
+          "visits": null
+        },
+        {
+          "date": "2026-11-12",
+          "visits": null
+        },
+        {
+          "date": "2026-11-13",
+          "visits": null
+        },
+        {
+          "date": "2026-11-14",
+          "visits": null
+        },
+        {
+          "date": "2026-11-15",
+          "visits": null
+        },
+        {
+          "date": "2026-11-16",
+          "visits": null
+        },
+        {
+          "date": "2026-11-17",
+          "visits": null
+        },
+        {
+          "date": "2026-11-18",
+          "visits": null
+        },
+        {
+          "date": "2026-11-19",
+          "visits": null
+        },
+        {
+          "date": "2026-11-20",
+          "visits": null
+        },
+        {
+          "date": "2026-11-21",
+          "visits": null
+        },
+        {
+          "date": "2026-11-22",
+          "visits": null
+        },
+        {
+          "date": "2026-11-23",
+          "visits": null
+        },
+        {
+          "date": "2026-11-24",
+          "visits": null
+        },
+        {
+          "date": "2026-11-25",
+          "visits": null
+        },
+        {
+          "date": "2026-11-26",
+          "visits": null
+        },
+        {
+          "date": "2026-11-27",
+          "visits": null
+        },
+        {
+          "date": "2026-11-28",
+          "visits": null
+        },
+        {
+          "date": "2026-11-29",
+          "visits": null
+        },
+        {
+          "date": "2026-11-30",
+          "visits": null
+        },
+        {
+          "date": "2026-12-01",
+          "visits": null
+        },
+        {
+          "date": "2026-12-02",
+          "visits": null
+        }
+      ],
+      "history": {},
+      "note": "awaiting first data refresh"
+    }
+  ]
+}

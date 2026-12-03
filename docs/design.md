@@ -43,6 +43,7 @@ Rules:
 - Experience, writing, and article pages share a header: site name plus a primary nav (Experience, Writing, Experiments). At `38rem` and below the nav becomes a CSS checkbox menu. There is no menu script.
 - The custom GitHub Pages 404 page (`404.html`) uses that same header and footer, with absolute `/…` asset and nav paths so styles and links still resolve when Pages serves the file under a nested missing URL.
 - The contact microsite (`/contact/`) has no site header. It uses a centred portrait, one bio paragraph, stacked rounded-rectangular bars (left square thumbnail + centred title), and a single Projects list that includes public experiment domains plus polah.app play links. It borrows link-hub bar geometry, not third-party branding, and does not change homepage or shared nav on other pages.
+- The site visits page (`/dashboard/`) uses the shared header/footer and portfolio tokens. Cards live in a responsive grid with yesterday / 7d / 30d / total metrics, an inline SVG 30-day sparkline (no chart libraries), and `.section-index-link` pill buttons for outbound site links. Page-specific rules live in `dashboard/dashboard.css`; behaviour in `dashboard/dashboard.js` (fetch `dashboard/data.json` only — no tokens or GraphQL in the browser).
 - Secondary pages use a centered article-style column.
 - Sections are separated by thin borders and clear headings.
 
@@ -225,9 +226,25 @@ Avoid inflated claims, buzzword-heavy copy, and generic portfolio language.
 
 `/cat-pinball-game/`, `/sifir-sprint/`, and `/kracked-quest/` are published from other repositories. They are not part of this design system. Where those games send visitors, and why, is in `README.md`.
 
+## Site visits dashboard
+
+`/dashboard/` shows approximate unique visits for a small hardcoded site list (PoC: `hafiy.my`, `pcds2030.com`, `sde2030.com`). Site definitions live in `scripts/dashboard_data.py` as one config list (`name`, `siteTag`, optional `hosts`, optional path splits) so new sites are a one-line entry later.
+
+**Data.** Nightly GitHub Actions workflow `.github/workflows/dashboard-data.yml` runs at `cron: "0 16 * * *"` (00:00 MYT) and on `workflow_dispatch`. It calls `python3 scripts/dashboard_data.py --out dashboard/data.json` with `CLOUDFLARE_ANALYTICS_TOKEN` (repo secret). The script queries Cloudflare GraphQL `rumPageloadEventsAdaptiveGroups` / `sum { visits }` for account `99c162f57189ba66f8baedb6c9d9a2ed`, always filtering `{bot:0}` and `{userAgentOS_neq:"Linux"}`, and converts MYT calendar days to UTC `datetime_geq` / `datetime_lt`. It keeps a running per-day `history` in `data.json` so totals can grow past RUM retention, labels totals with `since <date>`, and fails loudly on GraphQL errors without writing partial zeros over good data. The workflow commits `dashboard/data.json` only when the file changes (default `GITHUB_TOKEN`, `contents: write`, `github-actions[bot]`).
+
+**UI.** Three cards (expandable later). Each shows yesterday / 7d / 30d / total, a 30-day trend SVG, and “Last updated … MYT”. A short note states that numbers are approximate (Cloudflare sampled estimates; bots and Linux excluded). Cache-bust: shared `styles.css?v=50`, dashboard assets `dashboard.css?v=1` / `dashboard.js?v=1`.
+
+**Local dry-run.** The VM / agents usually lack the token. Skeleton: `python3 scripts/dashboard_data.py --placeholder`. Real fill:
+
+```sh
+CLOUDFLARE_ANALYTICS_TOKEN='…' python3 scripts/dashboard_data.py --out dashboard/data.json
+```
+
+Do not invent production metrics as if they were real.
+
 ## Analytics
 
-Portfolio pages (home, experience, writing, contact, and the custom 404) get **one** build-time analytics loader from `data/analytics.json`.
+Portfolio pages (home, experience, writing, contact, dashboard, and the custom 404) get **one** build-time analytics loader from `data/analytics.json`.
 
 **Registry.** `data/analytics.json` (kit shape `version: 1`) holds the shared `internal_cookie` (`sn_internal`), fleet `spa` (`false`), and the `hafiy.my` host entry: GA4 `G-JTQGL6WQYW`, Cloudflare Web Analytics token `57920823ff68472c8e325232c7b86127`, aliases `www.hafiy.my` and `nazirulhafiy.github.io`. `scripts/analytics_registry.py` validates the file.
 

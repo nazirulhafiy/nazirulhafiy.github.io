@@ -72,6 +72,10 @@ These links demonstrate public, Sarawak-aware digital exploration without turnin
 
 `/contact/` is a compact, mobile-first contact hub for people who need reach and project links quickly (for example after scanning a card). It stays neutral and reusable: centred identity with the site tagline, Contact and Projects sections, WhatsApp (`wa.me/nazirulhafiy`) / Call (`tel:`) / Email / LinkedIn bars, and one Projects list for `pcds2030.com`, `sde2030.com`, `ai.sarawak.news`, plus Kracked Quest, Sifir Sprint, and Cat Balls on `polah.app`. Phone details are reachable via Call; WhatsApp opens the `@nazirulhafiy` username landing. A vCard file remains published at `/contact/nazirul-hafiy.vcf` for direct URL use. It is not a second homepage and does not add a site-wide nav item.
 
+### Site visits dashboard
+
+`/dashboard/` is a small public visits page for selected sites (proof of concept: `hafiy.my`, `pcds2030.com`, `sde2030.com`). It reads committed `dashboard/data.json` in the browser — no API tokens in the page — and is refreshed nightly from Cloudflare Web Analytics. It is not a general analytics product, CMS, or homepage feature; keep the site list short and the numbers honest (approximate, bots/Linux excluded).
+
 ### Custom 404
 
 Missing portfolio paths should show the site’s own light, header/footer 404 page (`404.html`) instead of GitHub Pages’ default. Keep the message short and neutral, link home, and do not index the page. This does not own or replace routes published from other repositories (`/sifir-sprint/`, `/kracked-quest/`, `/cat-pinball-game/`).
@@ -90,7 +94,7 @@ Missing portfolio paths should show the site’s own light, header/footer 404 pa
 
 ## Non-goals
 
-- Do not turn the site into a full resume builder, blog engine, dashboard, or CMS.
+- Do not turn the site into a full resume builder, blog engine, general analytics product, or CMS. The narrow `/dashboard/` visits page is an intentional exception; do not expand it into a broader ops console without a clear product reason.
 - Do not add analytics, tracking, forms, or third-party scripts without a clear reason.
 - Do not introduce a theme toggle. The site is light-only and does not follow system dark preference.
 - Do not expand into many project case studies unless the new content is polished and clearly strengthens the professional narrative.

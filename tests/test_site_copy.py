@@ -56,6 +56,7 @@ GENERATED_PATHS = {
     "404.html",
     "contact/index.html",
     "contact/nazirul-hafiy.vcf",
+    "dashboard/index.html",
     "posts/index.html",
     "posts/agentic-ai-force-multiplier.html",
     "posts/becoming-ai-native.html",

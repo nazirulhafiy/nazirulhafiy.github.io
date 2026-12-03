@@ -9,10 +9,10 @@ This is the source for `hafiy.my`, a static personal portfolio and writing site.
 The production site is static HTML and CSS:
 
 - no package manager for the published site (CI uses `package.json` only for the Playwright layout check);
-- a small Python build (`scripts/build.py`) renders homepage, experience, custom 404, contact, and writing pages from `data/site.json` and `site/templates/`; run it after changing site-wide copy;
+- a small Python build (`scripts/build.py`) renders homepage, experience, custom 404, contact, dashboard, and writing pages from `data/site.json` and `site/templates/`; run it after changing site-wide copy;
 - no framework and no CSS library;
-- no environment variables;
-- portfolio pages (`/`, `/experience.html`, `/contact/`, `/posts/`) stay usable without JavaScript; the shared analytics loader is the only sitewide script, plus a contact-only GA4 click helper on `/contact/` (see `docs/design.md`);
+- no environment variables for the published static site (the optional nightly dashboard job uses repo secret `CLOUDFLARE_ANALYTICS_TOKEN` only in Actions / local dry-runs);
+- portfolio pages (`/`, `/experience.html`, `/contact/`, `/posts/`) stay usable without JavaScript; the shared analytics loader is the only sitewide script, plus a contact-only GA4 click helper on `/contact/` and a dashboard-only `data.json` fetch on `/dashboard/` (see `docs/design.md`);
 - hosted as the GitHub Pages user site `nazirulhafiy.github.io`, with the custom domain in `CNAME` (`hafiy.my`).
 
 `/cat-pinball-game/` is published from [nazirulhafiy/cat-pinball-game](https://github.com/nazirulhafiy/cat-pinball-game), not from this repo. `/sifir-sprint/` and `/kracked-quest/` are published from their own repos and client-redirect to `https://polah.app/sifir/` and `https://polah.app/kracked/`. The short paths `/sifir` and `/kracked` are not files here. See `README.md`.
@@ -33,7 +33,7 @@ These files define the product intent, design direction, and known maintenance p
 - Keep the site static by default. Do not introduce a framework, bundler, package manager, or CMS unless explicitly requested.
 - Preserve the minimalist, content-first identity. Avoid decorative UI, heavy animation, or feature creep.
 - Prefer small, targeted changes over broad rewrites.
-- Keep the portfolio pages usable without JavaScript. Do not add JavaScript to portfolio pages unless explicitly requested. The allowed exceptions are the shared analytics loader and the `/contact/`-only `email_click` helper documented in `docs/design.md`.
+- Keep the portfolio pages usable without JavaScript. Do not add JavaScript to portfolio pages unless explicitly requested. The allowed exceptions are the shared analytics loader, the `/contact/`-only `email_click` helper, and the `/dashboard/`-only `data.json` renderer documented in `docs/design.md`.
 - Keep routes and links root-relative where the current site already uses that style.
 - Do not remove Google site-verification files unless asked.
 - Preserve the custom domain setup in `CNAME`.
@@ -79,6 +79,7 @@ After changes, verify as relevant:
 - homepage loads at `/`
 - `/experience.html` loads
 - `/contact/` loads
+- `/dashboard/` loads (and `dashboard/data.json` is present)
 - `/posts/` and article pages load
 - no broken internal links
 - mobile layout remains readable

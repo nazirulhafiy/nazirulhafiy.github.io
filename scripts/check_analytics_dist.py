@@ -28,6 +28,7 @@ GENERATED_PATHS = (
     "experience.html",
     "404.html",
     "contact/index.html",
+    "dashboard/index.html",
     "posts/index.html",
     "posts/agentic-ai-force-multiplier.html",
     "posts/becoming-ai-native.html",
