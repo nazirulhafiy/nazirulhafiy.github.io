@@ -45,14 +45,13 @@ FetchFn = Callable[
 
 
 # ---------------------------------------------------------------------------
-# Opening balances (Maintainer Bot 2026-12-03; sde confirmed 11:53 MYT).
-# Unique visits, bot=0, Linux excluded, MYT days.
-# Change ONLY OPENING_BALANCE_VALUES / NOTES / STARTS here — one place.
+# Opening balances — Maintainer Bot ledger all-time through 2026-12-02 (MYT).
+# Unique visits, bot=0, Linux excluded. Change ONLY VALUES / STARTS here.
 # ---------------------------------------------------------------------------
 OPENING_BALANCE_VALUES: dict[str, int] = {
-    "hafiy.my": 190,  # covers hafiy.my + www
-    "pcds2030.com": 3110,
-    "sde2030.com": 470,
+    "hafiy.my": 193,  # covers hafiy.my + www
+    "pcds2030.com": 3226,
+    "sde2030.com": 420,
 }
 
 SITE_OPENING_STARTS: dict[str, date] = {
@@ -61,18 +60,12 @@ SITE_OPENING_STARTS: dict[str, date] = {
     "sde2030.com": date(2026, 8, 20),
 }
 
-OPENING_BALANCE_NOTES: dict[str, str] = {
-    # Source: Maintainer Bot — wide range hit Cloudflare 93-day query cap.
-    "sde2030.com": "sum of 2 queries (93-day cap)",
-}
-
 
 @dataclass(frozen=True)
 class OpeningBalance:
     value: int
     start: date
     through: date = OPENING_BALANCE_THROUGH
-    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -101,7 +94,6 @@ def _opening_for(site_id: str) -> OpeningBalance:
         value=int(OPENING_BALANCE_VALUES[site_id]),
         start=SITE_OPENING_STARTS[site_id],
         through=OPENING_BALANCE_THROUGH,
-        note=OPENING_BALANCE_NOTES.get(site_id, ""),
     )
 
 
@@ -430,7 +422,7 @@ def compute_site_metrics(
         for offset in range(SERIES_DAYS, 0, -1)
     ]
 
-    out: dict[str, Any] = {
+    return {
         "site": site.id,
         "name": site.name,
         "url": site.url or f"https://{site.name}/",
@@ -444,10 +436,6 @@ def compute_site_metrics(
         "last7": sum(int(daily.get(d, 0)) for d in days_7),
         "last30": sum(int(daily.get(d, 0)) for d in days_30),
     }
-    if site.opening.note:
-        out["openingBalance"]["note"] = site.opening.note
-        out["note"] = site.opening.note
-    return out
 
 
 def plan_nightly_days(
