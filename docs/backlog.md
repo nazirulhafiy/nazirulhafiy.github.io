@@ -18,6 +18,7 @@ Practical next tasks from the current repo audit. Keep this list grounded in mai
 
 ## Content opportunities
 
+- [x] Homepage Experience preview: add Freelance `AI & Digital Projects` (Sep 2025 — Present), split Telekom Malaysia into per-role dates (Regional PM / Project Manager / Associate PM), and rename the Kelantan operations title. Full `experience.html` timeline still to reconcile in a follow-up if needed.
 - [ ] Add one stronger professional case-study-style page only if there is polished content with clear constraints, actions, and outcomes.
 - [ ] Add a short note explaining the PCDS 2030 Project Tracker as a public experiment if it helps connect the experiment to Hafiy’s professional story.
 - [ ] Consider one article about applying AI-native workflows to project operations, risk registers, or stakeholder reporting.
