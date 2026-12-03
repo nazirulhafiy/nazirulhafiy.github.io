@@ -15,7 +15,8 @@ The site is hand-written HTML and CSS. There is no package manager, no framework
 - `dashboard/` — minimal public site-visits page (`/dashboard/`, no site header) that renders `dashboard/data.json` (Cloudflare Web Analytics unique visits). Built from `site/templates/dashboard/`; nightly refresh via `.github/workflows/dashboard-data.yml` and `scripts/dashboard_data.py` (just-ended MYT day + ≤ ~7-day missing-gap backfill after `dailyStart` — **never** `--seed-history` in Actions). Numbers are **approximate unique visits** with **bots and Linux excluded**. The card **Total** is each site’s **opening balance** (Maintainer Bot ledger all-time through 2026-12-02; values in `OPENING_BALANCE_VALUES` in `scripts/dashboard_data.py`) **plus** daily rows on/after 2026-12-03. Seeded trend history is the last 30 MYT days through 2 Dec 2026; re-seed: `CLOUDFLARE_ANALYTICS_TOKEN='…' python3 scripts/dashboard_data.py --seed-history --out dashboard/data.json`. Share/preview text is `Analytics` / `Public dashboard to my sites.` (browser title and on-page heading stay Site visits).
 - `posts/` — writing index and individual static article pages.
 - `styles.css` — shared styling for the portfolio pages.
-- `assets/profile.png` — square monochrome illustrated portrait used on the homepage.
+- `assets/profile.png` — square monochrome illustrated portrait used on the homepage (and as the social image on contact / experience / writing index).
+- `assets/og-card.png` — 1200×630 Open Graph / Twitter large-card image for the homepage and `/dashboard/` (`?v=20261203a`).
 - `sitemap.xml` and `robots.txt` — search-engine discovery files.
 - `CNAME` — GitHub Pages custom domain `hafiy.my`.
 - `docs/` — product, design, backlog, and CI notes.

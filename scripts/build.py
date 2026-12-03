@@ -97,8 +97,8 @@ def substitution_map(site: dict[str, str]) -> dict[str, str]:
             "operations, connectivity, marketing, and digital communities.",
             quote=True,
         ),
-        # Shared social card for identity pages (/, /contact/, /experience.html, /posts/).
-        # Title/tagline come from data/site.json; image is the site portrait (square → summary).
+        # Shared social card for /contact/, /experience.html, /posts/ (square portrait → summary).
+        # Homepage and /dashboard/ hardcode assets/og-card.png (1200×630 → summary_large_image).
         "@@SITE_SOCIAL_IMAGE@@": "https://hafiy.my/assets/profile.png?v=2",
         "@@SITE_SOCIAL_IMAGE_TYPE@@": "image/png",
         "@@SITE_SOCIAL_IMAGE_WIDTH@@": "1024",
