@@ -542,6 +542,7 @@ def run_refresh(
     now_myt = myt_now(now)
     today = now_myt.date()
     by_site = parse_rows(existing)
+    rows_changed = False
 
     for site in SITES:
         current = rows_for_site(by_site, site.id)
@@ -572,15 +573,29 @@ def run_refresh(
                 if already and not seed_history:
                     # Overwrite only yesterday or explicit --date.
                     if force_date is not None and day == force_date:
+                        if current[day_key] != int(visits):
+                            rows_changed = True
                         current[day_key] = int(visits)
                     elif force_date is None and day == today - timedelta(days=1):
+                        if current[day_key] != int(visits):
+                            rows_changed = True
                         current[day_key] = int(visits)
                     # else: keep existing (never re-pull saved)
                 else:
                     current[day_key] = int(visits)
+                    rows_changed = True
         by_site[site.id] = dict(sorted(current.items()))
 
-    return build_payload_from_rows(by_site, now=now_myt)
+    payload = build_payload_from_rows(by_site, now=now_myt)
+    # --seed-history no-op: do not bump generatedAt when no rows changed.
+    if (
+        seed_history
+        and not rows_changed
+        and isinstance(existing.get("generatedAt"), str)
+        and existing["generatedAt"]
+    ):
+        payload["generatedAt"] = existing["generatedAt"]
+    return payload
 
 
 def empty_payload(now: datetime | None = None) -> dict[str, Any]:

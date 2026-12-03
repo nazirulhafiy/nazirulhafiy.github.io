@@ -222,6 +222,31 @@ class SeedHistoryTests(unittest.TestCase):
         self.assertEqual(days[0], date(2026, 11, 20))
         self.assertEqual(days[-1], date(2026, 12, 2))
 
+    def test_seed_noop_preserves_generated_at(self) -> None:
+        def boom(token, site, start, end, path=None):
+            raise AssertionError("seed no-op must not fetch")
+
+        # Fully seeded ~30d window for every site.
+        rows = []
+        for site in dd.SITES:
+            for day in dd.plan_seed_history_days(site):
+                rows.append(
+                    {"site": site.id, "date": day.isoformat(), "visits": 1}
+                )
+        existing = {
+            "generatedAt": "2026-12-03T12:00:07+08:00",
+            "rows": rows,
+        }
+        payload = dd.run_refresh(
+            "tok",
+            existing,
+            now=datetime(2026, 12, 3, 15, 0, tzinfo=MYT),
+            seed_history=True,
+            fetch_fn=boom,
+        )
+        self.assertEqual(payload["generatedAt"], "2026-12-03T12:00:07+08:00")
+        self.assertEqual(payload["rows"], dd.flatten_rows(dd.parse_rows(existing)))
+
 
 class RefreshIdempotencyTests(unittest.TestCase):
     def test_rerun_does_not_double_count(self) -> None:

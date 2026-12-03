@@ -254,7 +254,7 @@ Avoid inflated claims, buzzword-heavy copy, and generic portfolio language.
 CLOUDFLARE_ANALYTICS_TOKEN='…' python3 scripts/dashboard_data.py --out dashboard/data.json
 ```
 
-One-time frozen pre-`dailyStart` sparkline history (~30 MYT days through 2026-12-02, never before each site’s opening start):
+One-time frozen pre-`dailyStart` sparkline / trend history: the **last 30 MYT days through 2 Dec 2026** (2026-11-03 … 2026-12-02), never before each site’s opening start. Re-running `--seed-history` when those rows are already present is a no-op (does not bump `generatedAt` or rewrite the file).
 
 ```sh
 CLOUDFLARE_ANALYTICS_TOKEN='…' python3 scripts/dashboard_data.py --seed-history --out dashboard/data.json
