@@ -26,10 +26,10 @@
   gap: 1rem;
 }
 
-/* Page measure is ~48rem; three equal columns keep PoC cards on one desktop row. */
+/* Page measure is ~48rem; 2×2 on desktop for four site cards. */
 @media (min-width: 40rem) {
   .dashboard-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -88,7 +88,7 @@
   line-height: 1.2;
 }
 
-/* Pin sparklines to the card foot so the three desktop cards share one baseline. */
+/* Pin sparklines to the card foot so desktop cards share one baseline. */
 .dashboard-trend {
   margin-top: auto;
 }

@@ -306,16 +306,16 @@ async function openPage(context, pageDef, port) {
   return page
 }
 
-/** Cheap PoC check: three cards, no opening notes, trends share a baseline. */
+/** Cheap PoC check: four cards, no opening notes, trends share a baseline per row. */
 async function assertDashboardTrends(page, viewportWidth) {
   return page.evaluate(
     ({ tolerance, width }) => {
       const cards = [...document.querySelectorAll('.dashboard-card')]
-      if (cards.length !== 3) {
+      if (cards.length !== 4) {
         return [
           {
             kind: 'dashboard-cards',
-            detail: `expected 3 cards, found ${cards.length}`,
+            detail: `expected 4 cards, found ${cards.length}`,
           },
         ]
       }
@@ -333,6 +333,7 @@ async function assertDashboardTrends(page, viewportWidth) {
         const cardRect = card.getBoundingClientRect()
         const trendRect = trend.getBoundingClientRect()
         return {
+          cardTop: cardRect.top,
           top: trendRect.top,
           offset: trendRect.top - cardRect.top,
         }
@@ -346,15 +347,27 @@ async function assertDashboardTrends(page, viewportWidth) {
         ]
       }
       const failures = []
-      // 40rem grid breakpoint — desktop row shares one absolute baseline.
+      // 40rem grid breakpoint — 2×2; each desktop row shares one absolute baseline.
       if (width >= 640) {
-        const tops = samples.map((sample) => sample.top)
-        const delta = Math.max(...tops) - Math.min(...tops)
-        if (delta > tolerance) {
-          failures.push({
-            kind: 'dashboard-trend-align',
-            detail: `desktop trend tops differ by ${delta.toFixed(1)}px`,
-          })
+        const rows = []
+        for (const sample of samples) {
+          let row = rows.find(
+            (entry) => Math.abs(entry.cardTop - sample.cardTop) <= tolerance,
+          )
+          if (!row) {
+            row = { cardTop: sample.cardTop, tops: [] }
+            rows.push(row)
+          }
+          row.tops.push(sample.top)
+        }
+        for (const row of rows) {
+          const delta = Math.max(...row.tops) - Math.min(...row.tops)
+          if (delta > tolerance) {
+            failures.push({
+              kind: 'dashboard-trend-align',
+              detail: `desktop trend tops in a row differ by ${delta.toFixed(1)}px`,
+            })
+          }
         }
       } else {
         // Mobile stack: same offset from each card top (shared anatomy).

@@ -51,9 +51,173 @@
       "yesterday": 4,
       "last7": 27,
       "last30": 287
+    },
+    {
+      "site": "ai.sarawak.news",
+      "name": "ai.sarawak.news",
+      "url": "https://ai.sarawak.news/",
+      "openingBalance": {
+        "value": 772,
+        "start": "2026-10-19",
+        "through": "2026-12-02"
+      },
+      "total": 772,
+      "yesterday": 5,
+      "last7": 41,
+      "last30": 151
     }
   ],
   "rows": [
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-03",
+      "visits": 0
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-04",
+      "visits": 0
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-05",
+      "visits": 0
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-06",
+      "visits": 0
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-07",
+      "visits": 0
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-08",
+      "visits": 0
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-09",
+      "visits": 0
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-10",
+      "visits": 0
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-11",
+      "visits": 10
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-12",
+      "visits": 20
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-13",
+      "visits": 0
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-14",
+      "visits": 0
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-15",
+      "visits": 0
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-16",
+      "visits": 0
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-17",
+      "visits": 10
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-18",
+      "visits": 0
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-19",
+      "visits": 10
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-20",
+      "visits": 0
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-21",
+      "visits": 30
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-22",
+      "visits": 0
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-23",
+      "visits": 0
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-24",
+      "visits": 30
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-25",
+      "visits": 0
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-26",
+      "visits": 2
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-27",
+      "visits": 1
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-28",
+      "visits": 6
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-29",
+      "visits": 3
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-11-30",
+      "visits": 16
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-12-01",
+      "visits": 8
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-12-02",
+      "visits": 5
+    },
     {
       "site": "hafiy.my",
       "date": "2026-11-03",
