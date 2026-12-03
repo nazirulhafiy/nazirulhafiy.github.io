@@ -234,6 +234,75 @@ class RunningTotalTests(unittest.TestCase):
         self.assertEqual(found, earliest_ok)
 
 
+class DisplayPathTests(unittest.TestCase):
+    def test_display_path_relative_inside_root(self) -> None:
+        inside = dd.ROOT / "dashboard" / "data.json"
+        self.assertEqual(dd.display_path(inside), "dashboard/data.json")
+
+    def test_display_path_absolute_outside_root(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = Path(tmp) / "out.json"
+            shown = dd.display_path(outside)
+            self.assertTrue(Path(shown).is_absolute())
+            self.assertEqual(Path(shown), outside.resolve())
+
+    def test_main_out_outside_repo_does_not_crash_after_write(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "data.json"
+            code = dd.main(["--placeholder", "--out", str(out)])
+            self.assertEqual(code, 0)
+            self.assertTrue(out.is_file())
+
+
+class FullRefreshTests(unittest.TestCase):
+    def test_plan_fetch_full_refresh_covers_all_retained_days(self) -> None:
+        today = date(2026, 12, 3)
+        retention = date(2026, 11, 1)
+        prior = {
+            "2026-09-04": 1,  # older than retention — kept in history, not re-fetched
+            "2026-11-15": 2,
+        }
+        planned = dd.plan_fetch_days(
+            prior, today, retention, full_refresh=True
+        )
+        self.assertEqual(planned[0], retention)
+        self.assertEqual(planned[-1], date(2026, 12, 2))
+        self.assertEqual(len(planned), (date(2026, 12, 2) - retention).days + 1)
+        # Nightly overlap mode must not pull the whole retained window.
+        nightly = dd.plan_fetch_days(prior, today, retention, full_refresh=False)
+        self.assertLess(len(nightly), len(planned))
+
+    def test_full_refresh_upserts_but_keeps_pre_retention_history(self) -> None:
+        today = date(2026, 12, 3)
+        site = dd.SITES[0]
+        fetched: list[tuple[date, date]] = []
+
+        def fake_fetch(token, site_cfg, start, end, path=None):
+            fetched.append((start, end))
+            out = {}
+            day = start
+            while day < end:
+                out[day.isoformat()] = 9
+                day += timedelta(days=1)
+            return out
+
+        prior = {"2026-09-04": 100, "2026-11-10": 1}
+        series = dd.build_series(
+            "tok",
+            site,
+            today,
+            prior,
+            fetch_fn=fake_fetch,
+            retention_earliest=date(2026, 11, 1),
+            full_refresh=True,
+        )
+        self.assertEqual(series.history["2026-09-04"], 100)
+        self.assertEqual(series.history["2026-11-10"], 9)
+        self.assertTrue(fetched)
+        # Full refresh should request from retention earliest, not just overlap.
+        self.assertEqual(fetched[0][0], date(2026, 11, 1))
+
+
 class MigrateSeedTests(unittest.TestCase):
     def test_migrate_recomputes_total_from_history(self) -> None:
         raw = {

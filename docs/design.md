@@ -236,10 +236,16 @@ Avoid inflated claims, buzzword-heavy copy, and generic portfolio language.
 
 **Sampling drift / filters.** Numbers are approximate Cloudflare Web Analytics (RUM) unique visits; bots and Linux user-agents are excluded. **Total** runs from **4 Sep 2026 (MYT)** (`total_since` / `total_start` in `data.json`, not shown on the page). Even with one aliased query per MYT day, adaptive sampling on older days can make the rolling **30-day** sum drift between runs (dry-run examples: hafiy 119 vs 169, pcds 1219 vs 1319). **7-day** totals matched direct same-filter queries exactly. Treat the page as approximate, not a ledger.
 
-**Local dry-run.** The VM / agents usually lack the token. Skeleton: `python3 scripts/dashboard_data.py --placeholder`. Real fill:
+**Local dry-run / manual reseed.** The VM / agents usually lack the token. Skeleton: `python3 scripts/dashboard_data.py --placeholder`. Nightly / normal fill (overlap + gaps only):
 
 ```sh
 CLOUDFLARE_ANALYTICS_TOKEN='…' python3 scripts/dashboard_data.py --out dashboard/data.json
+```
+
+Manual reseed of every retained day from `TOTAL_START` (keep older stored history; **do not** put `--full-refresh` on the nightly workflow):
+
+```sh
+CLOUDFLARE_ANALYTICS_TOKEN='…' python3 scripts/dashboard_data.py --full-refresh --out dashboard/data.json
 ```
 
 Do not invent production metrics as if they were real.

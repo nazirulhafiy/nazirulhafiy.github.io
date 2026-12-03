@@ -410,8 +410,10 @@ def plan_fetch_days(
     prior_history: dict[str, int],
     today_myt: date,
     retention_earliest: date,
+    *,
+    full_refresh: bool = False,
 ) -> list[date]:
-    """Days to (re)fetch: recent overlap + missing days still inside retention."""
+    """Days to (re)fetch: recent overlap + gaps, or every retained day if full_refresh."""
     yesterday = today_myt - timedelta(days=1)
     if yesterday < TOTAL_START:
         return []
@@ -419,6 +421,10 @@ def plan_fetch_days(
     fetchable_start = max(TOTAL_START, retention_earliest)
     if yesterday < fetchable_start:
         return []
+
+    if full_refresh:
+        # Manual reseed: every day from TOTAL_START..yesterday still inside retention.
+        return iter_myt_days(fetchable_start, today_myt)
 
     needed: set[date] = set()
 
@@ -505,6 +511,7 @@ def build_series(
     *,
     fetch_fn: FetchFn = fetch_daily_visits,
     retention_earliest: date | None = None,
+    full_refresh: bool = False,
 ) -> SeriesResult:
     if path is not None and not path.tracking:
         days_30 = [
@@ -528,7 +535,12 @@ def build_series(
             token, site, today_myt, path, fetch_fn=fetch_fn
         )
 
-    to_fetch = plan_fetch_days(kept_prior, today_myt, retention_earliest)
+    to_fetch = plan_fetch_days(
+        kept_prior,
+        today_myt,
+        retention_earliest,
+        full_refresh=full_refresh,
+    )
     fresh: dict[str, int] = {}
     if to_fetch:
         # Fetch as contiguous batches where possible, but plan_fetch_days may
@@ -636,6 +648,7 @@ def build_payload(
     *,
     fetch_fn: FetchFn = fetch_daily_visits,
     retention_earliest: date | None = None,
+    full_refresh: bool = False,
 ) -> dict[str, Any]:
     now_myt = myt_now(now)
     today = now_myt.date()
@@ -656,6 +669,7 @@ def build_payload(
             prior_site_history(existing, site.id),
             fetch_fn=fetch_fn,
             retention_earliest=probed,
+            full_refresh=full_refresh,
         )
         entry: dict[str, Any] = {
             "id": site.id,
@@ -674,6 +688,7 @@ def build_payload(
                     path=path,
                     fetch_fn=fetch_fn,
                     retention_earliest=probed,
+                    full_refresh=full_refresh,
                 )
                 path_entries.append(
                     {
@@ -823,6 +838,17 @@ def write_json(path: Path, payload: dict[str, Any]) -> bool:
     return True
 
 
+def display_path(path: Path, root: Path = ROOT) -> str:
+    """Print path relative to root when possible; otherwise absolute."""
+    resolved = path if path.is_absolute() else (root / path)
+    resolved = resolved.resolve()
+    root_resolved = root.resolve()
+    try:
+        return resolved.relative_to(root_resolved).as_posix()
+    except ValueError:
+        return str(resolved)
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -841,6 +867,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=Path,
         help="migrate a dry-run JSON into running-total shape without calling the API",
     )
+    parser.add_argument(
+        "--full-refresh",
+        action="store_true",
+        help=(
+            "manual reseed: re-fetch every MYT day from TOTAL_START through "
+            "yesterday still inside Cloudflare retention (nightly job must not use this)"
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -854,7 +888,7 @@ def main(argv: list[str] | None = None) -> int:
         changed = write_json(out_path, placeholder_payload())
         print(
             f"Wrote placeholder {'(changed)' if changed else '(unchanged)'} → "
-            f"{out_path.relative_to(ROOT)}"
+            f"{display_path(out_path)}"
         )
         return 0
 
@@ -870,7 +904,7 @@ def main(argv: list[str] | None = None) -> int:
         changed = write_json(out_path, payload)
         print(
             f"Migrated seed {'(changed)' if changed else '(unchanged)'} → "
-            f"{out_path.relative_to(ROOT)}"
+            f"{display_path(out_path)}"
         )
         return 0
 
@@ -885,7 +919,9 @@ def main(argv: list[str] | None = None) -> int:
 
     existing = load_existing(out_path)
     try:
-        payload = build_payload(token, existing)
+        payload = build_payload(
+            token, existing, full_refresh=bool(args.full_refresh)
+        )
     except GraphQLError as exc:
         # Fail loudly; do not overwrite good data with partial zeros.
         print(f"ERROR: {exc}", file=sys.stderr)
@@ -894,7 +930,7 @@ def main(argv: list[str] | None = None) -> int:
     changed = write_json(out_path, payload)
     print(
         f"Wrote dashboard data {'(changed)' if changed else '(unchanged)'} → "
-        f"{out_path.relative_to(ROOT)}"
+        f"{display_path(out_path)}"
     )
     return 0
 
