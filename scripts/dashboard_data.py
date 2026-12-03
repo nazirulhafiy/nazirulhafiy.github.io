@@ -45,15 +45,14 @@ FetchFn = Callable[
 
 
 # ---------------------------------------------------------------------------
-# Opening balances (Maintainer Bot 2026-12-03 11:48 MYT).
+# Opening balances (Maintainer Bot 2026-12-03; sde confirmed 11:53 MYT).
 # Unique visits, bot=0, Linux excluded, MYT days.
 # Change ONLY OPENING_BALANCE_VALUES / NOTES / STARTS here — one place.
-# sde2030.com is provisional; Nazirul may switch to value 430 + start 2026-09-01.
 # ---------------------------------------------------------------------------
 OPENING_BALANCE_VALUES: dict[str, int] = {
     "hafiy.my": 190,  # covers hafiy.my + www
     "pcds2030.com": 3110,
-    "sde2030.com": 470,  # provisional; alt 430 from 2026-09-01
+    "sde2030.com": 470,
 }
 
 SITE_OPENING_STARTS: dict[str, date] = {

@@ -238,7 +238,7 @@ Avoid inflated claims, buzzword-heavy copy, and generic portfolio language.
 | --- | --- | --- | ---: |
 | `hafiy.my` (incl. `www`) | 2026-10-17 | 2026-12-02 | 190 |
 | `pcds2030.com` | 2026-09-03 | 2026-12-02 | 3110 |
-| `sde2030.com` | 2026-08-20 | 2026-12-02 | 470 (provisional; Nazirul may switch to **430** with start **2026-09-01** — one-line config). Note: `sum of 2 queries (93-day cap)`. |
+| `sde2030.com` | 2026-08-20 | 2026-12-02 | 470. Note: `sum of 2 queries (93-day cap)`. |
 
 `dailyStart` = **2026-12-03**. **Total = openingBalance.value + sum of `rows` on/after `dailyStart`.** Pre-`dailyStart` rows (optional sparkline history) do **not** add to Total. Until the first nightly row lands, totals are exactly 190 / 3110 / 470.
 
