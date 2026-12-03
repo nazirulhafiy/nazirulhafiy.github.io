@@ -77,18 +77,22 @@ class OpeningBalanceConfigTests(unittest.TestCase):
                 self.assertLess(seed_days[-1], dd.DAILY_START)
 
     def test_opening_balance_values_match_maintainer_bot(self) -> None:
-        self.assertEqual(dd.OPENING_BALANCE_VALUES["hafiy.my"], 190)
-        self.assertEqual(dd.OPENING_BALANCE_VALUES["pcds2030.com"], 3110)
-        self.assertEqual(dd.OPENING_BALANCE_VALUES["sde2030.com"], 470)
+        self.assertEqual(dd.OPENING_BALANCE_VALUES["hafiy.my"], 193)
+        self.assertEqual(dd.OPENING_BALANCE_VALUES["pcds2030.com"], 3226)
+        self.assertEqual(dd.OPENING_BALANCE_VALUES["sde2030.com"], 420)
 
-    def test_sde_opening_note_documents_query_cap(self) -> None:
-        sde = next(s for s in dd.SITES if s.id == "sde2030.com")
-        self.assertIn("93-day", sde.opening.note)
+    def test_opening_balances_have_no_note_field(self) -> None:
+        self.assertNotIn("note", dd.OpeningBalance.__dataclass_fields__)
+        for site in dd.SITES:
+            with self.subTest(site=site.id):
+                metrics = dd.compute_site_metrics(site, {}, date(2026, 12, 3))
+                self.assertNotIn("note", metrics)
+                self.assertNotIn("note", metrics["openingBalance"])
 
 
 class MetricsTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.site = dd.SITES[0]  # hafiy.my, opening 190 from 2026-10-17
+        self.site = dd.SITES[0]  # hafiy.my, opening 193 from 2026-10-17
         self.today = date(2026, 12, 4)  # after first nightly day
         self.now = datetime(2026, 12, 4, 0, 5, tzinfo=MYT)
 
@@ -99,16 +103,17 @@ class MetricsTests(unittest.TestCase):
             "2026-12-03": 7,  # counts
         }
         metrics = dd.compute_site_metrics(self.site, daily, self.today)
-        self.assertEqual(metrics["openingBalance"]["value"], 190)
+        self.assertEqual(metrics["openingBalance"]["value"], 193)
         self.assertEqual(metrics["openingBalance"]["start"], "2026-10-17")
         self.assertEqual(metrics["openingBalance"]["through"], "2026-12-02")
-        self.assertEqual(metrics["total"], 190 + 7)
+        self.assertNotIn("note", metrics["openingBalance"])
+        self.assertEqual(metrics["total"], 193 + 7)
         self.assertEqual(metrics["yesterday"], 7)
 
     def test_until_first_nightly_total_equals_opening(self) -> None:
         # On 2026-12-03 before any Dec-3 row exists, Total = opening only.
         metrics = dd.compute_site_metrics(self.site, {}, date(2026, 12, 3))
-        self.assertEqual(metrics["total"], 190)
+        self.assertEqual(metrics["total"], 193)
         self.assertEqual(metrics["yesterday"], 0)
 
 
@@ -321,13 +326,12 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(payload["openingBalanceThrough"], "2026-12-02")
         self.assertEqual(payload["rows"], [])
         totals = {s["site"]: s["total"] for s in payload["sites"]}
-        self.assertEqual(totals["hafiy.my"], 190)
-        self.assertEqual(totals["pcds2030.com"], 3110)
-        self.assertEqual(totals["sde2030.com"], 470)
-        sde = next(s for s in payload["sites"] if s["site"] == "sde2030.com")
-        self.assertEqual(
-            sde["openingBalance"]["note"], "sum of 2 queries (93-day cap)"
-        )
+        self.assertEqual(totals["hafiy.my"], 193)
+        self.assertEqual(totals["pcds2030.com"], 3226)
+        self.assertEqual(totals["sde2030.com"], 420)
+        for site in payload["sites"]:
+            self.assertNotIn("note", site)
+            self.assertNotIn("note", site["openingBalance"])
 
 
 class DisplayPathTests(unittest.TestCase):
