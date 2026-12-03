@@ -2,9 +2,22 @@
   "use strict";
 
   var DATA_URL = "/dashboard/data.json";
-  var statusEl = document.getElementById("dashboard-status");
-  var updatedEl = document.getElementById("dashboard-updated");
+  var metaEl = document.getElementById("dashboard-meta");
   var gridEl = document.getElementById("dashboard-grid");
+  var MONTHS = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
 
   function formatNumber(value) {
     if (value === null || value === undefined || value === "") {
@@ -17,24 +30,56 @@
     return n.toLocaleString("en-MY");
   }
 
-  function formatUpdated(iso) {
-    if (!iso) {
-      return "Last updated —";
-    }
+  function partsInMyt(iso) {
     var date = new Date(iso);
     if (isNaN(date.getTime())) {
-      return "Last updated —";
+      return null;
     }
-    var formatted = new Intl.DateTimeFormat("en-GB", {
+    var parts = new Intl.DateTimeFormat("en-GB", {
       timeZone: "Asia/Kuching",
       year: "numeric",
-      month: "short",
+      month: "numeric",
       day: "numeric",
       hour: "numeric",
       minute: "2-digit",
       hour12: true,
-    }).format(date);
-    return "Last updated " + formatted + " MYT";
+    }).formatToParts(date);
+    var map = {};
+    parts.forEach(function (part) {
+      if (part.type !== "literal") {
+        map[part.type] = part.value;
+      }
+    });
+    return map;
+  }
+
+  function formatUpdatedStamp(iso) {
+    var parts = partsInMyt(iso);
+    if (!parts) {
+      return null;
+    }
+    var hour = Number(parts.hour);
+    var minute = parts.minute;
+    var dayLabel =
+      Number(parts.day) +
+      " " +
+      MONTHS[Number(parts.month) - 1] +
+      " " +
+      parts.year;
+    var period = (parts.dayPeriod || "").toUpperCase();
+    // D Mon YYYY, h:mm AM/PM — no MYT suffix on the page.
+    return dayLabel + ", " + hour + ":" + minute + " " + period;
+  }
+
+  function buildMeta(data) {
+    if (!data || data.status === "placeholder" || !data.generated_at) {
+      return "Last updated: —";
+    }
+    var updated = formatUpdatedStamp(data.generated_at);
+    if (!updated) {
+      return "Last updated: —";
+    }
+    return "Last updated: " + updated + ".";
   }
 
   function sparkline(daily) {
@@ -55,11 +100,11 @@
         '<line x1="' +
         pad +
         '" y1="' +
-        (height / 2) +
+        height / 2 +
         '" x2="' +
         (width - pad) +
         '" y2="' +
-        (height / 2) +
+        height / 2 +
         '" stroke="currentColor" stroke-opacity="0.25" stroke-width="1" /></svg>'
       );
     }
@@ -84,17 +129,14 @@
     );
   }
 
-  function metric(label, value, extraHtml) {
+  function metric(label, value) {
     return (
-      '<div class="dashboard-metric' +
-      (label === "Total" ? " dashboard-metric-total" : "") +
-      '">' +
+      '<div class="dashboard-metric">' +
       "<dt>" +
       label +
       "</dt>" +
       "<dd>" +
       formatNumber(value) +
-      (extraHtml || "") +
       "</dd>" +
       "</div>"
     );
@@ -139,33 +181,27 @@
   }
 
   function card(site) {
-    var since =
-      site.total_since != null
-        ? '<span class="dashboard-total-since">since <span class="dashboard-total-since-date">' +
-          escapeHtml(site.total_since) +
-          "</span></span>"
-        : "";
     var note = site.note
       ? '<p class="dashboard-card-note">' + escapeHtml(site.note) + "</p>"
       : "";
     var href = site.url || "#";
+    var name = site.name || site.id || "site";
     return (
       '<article class="dashboard-card" data-site="' +
       escapeHtml(site.id || "") +
       '">' +
-      '<div class="dashboard-card-header">' +
       '<h2 class="dashboard-card-title">' +
-      escapeHtml(site.name || site.id || "site") +
-      "</h2>" +
-      '<a class="section-index-link dashboard-card-link" href="' +
+      '<a href="' +
       escapeHtml(href) +
-      '" rel="noopener noreferrer">Open</a>' +
-      "</div>" +
+      '" rel="noopener noreferrer">' +
+      escapeHtml(name) +
+      "</a>" +
+      "</h2>" +
       '<dl class="dashboard-metrics">' +
       metric("Yesterday", site.yesterday) +
       metric("7 days", site.last_7_days) +
       metric("30 days", site.last_30_days) +
-      metric("Total", site.total, since) +
+      metric("Total", site.total) +
       "</dl>" +
       '<div class="dashboard-trend">' +
       '<p class="dashboard-trend-label">30-day trend</p>' +
@@ -179,27 +215,17 @@
 
   function render(data) {
     var sites = (data && data.sites) || [];
+    metaEl.textContent = buildMeta(data);
     if (!sites.length) {
       gridEl.innerHTML =
         '<p class="dashboard-error">No sites in data.json yet.</p>';
-      statusEl.textContent = "No site data.";
       return;
     }
-
-    if (data.status === "placeholder") {
-      statusEl.textContent =
-        "Placeholder data — waiting for the first Cloudflare refresh.";
-    } else {
-      statusEl.textContent = "Unique visits (approximate).";
-    }
-
-    updatedEl.hidden = false;
-    updatedEl.textContent = formatUpdated(data.generated_at);
     gridEl.innerHTML = sites.map(card).join("");
   }
 
   function fail(message) {
-    statusEl.textContent = "Could not load visit data.";
+    metaEl.textContent = "Could not load visit data.";
     gridEl.innerHTML =
       '<p class="dashboard-error">' + escapeHtml(message) + "</p>";
   }
