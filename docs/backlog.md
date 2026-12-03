@@ -33,7 +33,8 @@ Practical next tasks from the current repo audit. Keep this list grounded in mai
 
 ## Technical cleanup
 
-- [ ] After the first successful nightly `dashboard-data` workflow (post-2026-12-03), confirm Dec-3 rows land and Totals move above the opening balances (193 / 3226 / 420). Seeded trend history (30 days through 2026-12-02) is already committed.
+- [ ] After the first successful nightly `dashboard-data` workflow (post-2026-12-03), confirm Dec-3 rows land and Totals move above the opening balances (193 / 3226 / 420 / 772). Seeded trend history (30 days through 2026-12-02) is already committed for all four sites.
+- [ ] Review `ai.sarawak.news` opening balance: 500 of 772 is a seed from an old canvas with an unknown start day (config start shown as 2026-10-19).
 - [ ] Remove `.DS_Store` from the repository if it is tracked; otherwise ensure `.gitignore` prevents it from being added.
 - [ ] If CSS changes, update the `styles.css?v=` cache-busting query consistently across public pages (currently `v=50` after contact Projects merge / Games section removal).
 - [ ] PCDS and SDE declared production-browser favicons share a solid-S silhouette (colour only). Contact page keeps those declared marks as mono sources; no alternate favicon substitution.
@@ -43,7 +44,7 @@ Practical next tasks from the current repo audit. Keep this list grounded in mai
 
 ## Done
 
-- [x] Proof-of-concept `/dashboard/` visits page (3 sites: hafiy.my, pcds2030.com, sde2030.com) with nightly Cloudflare RUM refresh into `dashboard/data.json`.
+- [x] Proof-of-concept `/dashboard/` visits page (4 sites: hafiy.my, pcds2030.com, sde2030.com, ai.sarawak.news) with nightly Cloudflare RUM refresh into `dashboard/data.json`.
 - [x] Custom GitHub Pages `404.html` in site style (absolute asset paths, noindex, shared header/footer, analytics loader, kept out of `sitemap.xml`).
 - [x] Created project documentation structure: `AGENTS.md`, `README.md`, `docs/product.md`, `docs/design.md`, and `docs/backlog.md`.
 - [x] Removed `CLAUDE.md` after folding the notes that still matched the site into `AGENTS.md`. The `about.html` route and the Exabytes DNS note were already out of date.

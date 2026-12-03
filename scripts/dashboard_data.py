@@ -52,12 +52,18 @@ OPENING_BALANCE_VALUES: dict[str, int] = {
     "hafiy.my": 193,  # covers hafiy.my + www
     "pcds2030.com": 3226,
     "sde2030.com": 420,
+    # 772 = ledger 740 through 28 Nov + 32 live 29 Nov–2 Dec (MYT).
+    # Review flag: 500 of the 772 is a seed carried over from an old canvas
+    # with an unknown start day (Nazirul).
+    "ai.sarawak.news": 772,
 }
 
 SITE_OPENING_STARTS: dict[str, date] = {
     "hafiy.my": date(2026, 10, 17),
     "pcds2030.com": date(2026, 9, 3),
     "sde2030.com": date(2026, 8, 20),
+    # Display / config start; see OPENING_BALANCE_VALUES note on canvas seed.
+    "ai.sarawak.news": date(2026, 10, 19),
 }
 
 
@@ -120,6 +126,16 @@ SITES: tuple[SiteConfig, ...] = (
         site_tag="3b62d827caf048a6afb0f7ce668f43fb",
         opening=_opening_for("sde2030.com"),
         url="https://sde2030.com/",
+    ),
+    # Cloudflare Web Analytics RUM site "sarawak.news" (shared with
+    # sarawak.news / events.sarawak.news) — always filter requestHost.
+    SiteConfig(
+        id="ai.sarawak.news",
+        name="ai.sarawak.news",
+        site_tag="d292b3d044cd454f90f5446d28f8d616",
+        opening=_opening_for("ai.sarawak.news"),
+        hosts=("ai.sarawak.news",),
+        url="https://ai.sarawak.news/",
     ),
 )
 

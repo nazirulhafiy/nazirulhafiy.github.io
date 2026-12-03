@@ -60,6 +60,7 @@ class OpeningBalanceConfigTests(unittest.TestCase):
             "hafiy.my": date(2026, 10, 17),
             "pcds2030.com": date(2026, 9, 3),
             "sde2030.com": date(2026, 8, 20),
+            "ai.sarawak.news": date(2026, 10, 19),
         }
         self.assertEqual(set(expected), {s.id for s in dd.SITES})
         for site in dd.SITES:
@@ -80,6 +81,17 @@ class OpeningBalanceConfigTests(unittest.TestCase):
         self.assertEqual(dd.OPENING_BALANCE_VALUES["hafiy.my"], 193)
         self.assertEqual(dd.OPENING_BALANCE_VALUES["pcds2030.com"], 3226)
         self.assertEqual(dd.OPENING_BALANCE_VALUES["sde2030.com"], 420)
+        self.assertEqual(dd.OPENING_BALANCE_VALUES["ai.sarawak.news"], 772)
+
+    def test_ai_sarawak_filters_shared_rum_site_by_host(self) -> None:
+        site = next(s for s in dd.SITES if s.id == "ai.sarawak.news")
+        self.assertEqual(site.site_tag, "d292b3d044cd454f90f5446d28f8d616")
+        self.assertEqual(site.hosts, ("ai.sarawak.news",))
+        query = dd.build_daily_batch_query(
+            dd.ACCOUNT_TAG, site, [date(2026, 12, 2)]
+        )
+        self.assertIn('requestHost_in: ["ai.sarawak.news"]', query)
+        self.assertIn(f'siteTag: "{site.site_tag}"', query)
 
     def test_opening_balances_have_no_note_field(self) -> None:
         self.assertNotIn("note", dd.OpeningBalance.__dataclass_fields__)
