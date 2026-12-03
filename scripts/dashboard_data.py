@@ -5,6 +5,7 @@ Requires env CLOUDFLARE_ANALYTICS_TOKEN (never logged). Stdlib only.
 
 Usage:
   CLOUDFLARE_ANALYTICS_TOKEN=… python3 scripts/dashboard_data.py --out dashboard/data.json
+  CLOUDFLARE_ANALYTICS_TOKEN=… python3 scripts/dashboard_data.py --seed-history --out dashboard/data.json
 """
 
 from __future__ import annotations
@@ -27,12 +28,14 @@ ACCOUNT_TAG = "99c162f57189ba66f8baedb6c9d9a2ed"
 MYT = ZoneInfo("Asia/Kuching")
 UTC = timezone.utc
 
-# Running Total starts on this MYT calendar day (inclusive). Not a rolling window.
-TOTAL_START = date(2026, 9, 4)
+SCHEMA_VERSION = 2
+# Daily visit rows that count toward Total start on this MYT day (inclusive).
+DAILY_START = date(2026, 12, 3)
+# Opening balances cover each site's start through this MYT day (inclusive).
+OPENING_BALANCE_THROUGH = date(2026, 12, 2)
 SERIES_DAYS = 30
-# Re-fetch this many most recent complete MYT days each run (idempotent refresh).
-OVERLAP_DAYS = 10
-# One GraphQL alias per MYT day; batch to keep sampleInterval low (wide windows inflate).
+# Nightly backfill of missing post-DAILY_START days, capped.
+BACKFILL_CAP_DAYS = 7
 DAY_QUERY_BATCH_SIZE = 35
 
 FetchFn = Callable[
@@ -41,12 +44,44 @@ FetchFn = Callable[
 ]
 
 
+# ---------------------------------------------------------------------------
+# Opening balances (Maintainer Bot 2026-12-03 11:48 MYT).
+# Unique visits, bot=0, Linux excluded, MYT days.
+# Change ONLY OPENING_BALANCE_VALUES / NOTES / STARTS here — one place.
+# sde2030.com is provisional; Nazirul may switch to value 430 + start 2026-09-01.
+# ---------------------------------------------------------------------------
+OPENING_BALANCE_VALUES: dict[str, int] = {
+    "hafiy.my": 190,  # covers hafiy.my + www
+    "pcds2030.com": 3110,
+    "sde2030.com": 470,  # provisional; alt 430 from 2026-09-01
+}
+
+SITE_OPENING_STARTS: dict[str, date] = {
+    "hafiy.my": date(2026, 10, 17),
+    "pcds2030.com": date(2026, 9, 3),
+    "sde2030.com": date(2026, 8, 20),
+}
+
+OPENING_BALANCE_NOTES: dict[str, str] = {
+    # Source: Maintainer Bot — wide range hit Cloudflare 93-day query cap.
+    "sde2030.com": "sum of 2 queries (93-day cap)",
+}
+
+
+@dataclass(frozen=True)
+class OpeningBalance:
+    value: int
+    start: date
+    through: date = OPENING_BALANCE_THROUGH
+    note: str = ""
+
+
 @dataclass(frozen=True)
 class PathSplit:
     id: str
     name: str
     path_like: str
-    tracking: bool = True  # False → show 0 / "tracking starts soon"
+    tracking: bool = True
 
 
 @dataclass(frozen=True)
@@ -54,9 +89,21 @@ class SiteConfig:
     id: str
     name: str
     site_tag: str
+    opening: OpeningBalance
     hosts: tuple[str, ...] = ()
     paths: tuple[PathSplit, ...] = ()
     url: str = ""
+
+
+def _opening_for(site_id: str) -> OpeningBalance:
+    if site_id not in OPENING_BALANCE_VALUES or site_id not in SITE_OPENING_STARTS:
+        raise KeyError(f"missing opening-balance config for {site_id}")
+    return OpeningBalance(
+        value=int(OPENING_BALANCE_VALUES[site_id]),
+        start=SITE_OPENING_STARTS[site_id],
+        through=OPENING_BALANCE_THROUGH,
+        note=OPENING_BALANCE_NOTES.get(site_id, ""),
+    )
 
 
 # Hardcoded site list — token cannot list sites. Add a site with one entry.
@@ -65,6 +112,7 @@ SITES: tuple[SiteConfig, ...] = (
         id="hafiy.my",
         name="hafiy.my",
         site_tag="074be6411e7648d5bccddf3a976c72b6",
+        opening=_opening_for("hafiy.my"),
         hosts=("hafiy.my", "www.hafiy.my"),
         url="https://hafiy.my/",
     ),
@@ -72,12 +120,14 @@ SITES: tuple[SiteConfig, ...] = (
         id="pcds2030.com",
         name="pcds2030.com",
         site_tag="d9128ca2b1024d93b53724e64048e6d5",
+        opening=_opening_for("pcds2030.com"),
         url="https://pcds2030.com/",
     ),
     SiteConfig(
         id="sde2030.com",
         name="sde2030.com",
         site_tag="3b62d827caf048a6afb0f7ce668f43fb",
+        opening=_opening_for("sde2030.com"),
         url="https://sde2030.com/",
     ),
 )
@@ -85,19 +135,6 @@ SITES: tuple[SiteConfig, ...] = (
 
 class GraphQLError(RuntimeError):
     """Raised when Cloudflare GraphQL returns errors or an unexpected shape."""
-
-
-_RETENTION_HINTS = (
-    "retention",
-    "too far",
-    "max duration",
-    "maximum duration",
-    "older than",
-    "time range",
-    "exceed",
-    "outside the allowed",
-    "not available",
-)
 
 
 def myt_now(now: datetime | None = None) -> datetime:
@@ -119,7 +156,6 @@ def myt_day_bounds(day: date) -> tuple[str, str]:
 
 
 def gql_literal(value: Any) -> str:
-    """Serialize a Python value as a GraphQL input literal (no variables needed)."""
     if value is None:
         return "null"
     if isinstance(value, bool):
@@ -157,7 +193,6 @@ def build_filter(
 
 
 def day_alias(day: date) -> str:
-    """GraphQL field alias for one MYT calendar day (e.g. d20261202)."""
     return f"d{day.strftime('%Y%m%d')}"
 
 
@@ -178,14 +213,12 @@ def build_daily_batch_query(
     days: list[date],
     path: PathSplit | None = None,
 ) -> str:
-    """One aliased rumPageloadEventsAdaptiveGroups(limit:1) field per MYT day."""
     if not days:
         raise ValueError("days must be non-empty")
     if len(days) > DAY_QUERY_BATCH_SIZE:
         raise ValueError(
             f"batch has {len(days)} days; max is {DAY_QUERY_BATCH_SIZE}"
         )
-
     fields: list[str] = []
     for day in days:
         geq, lt = myt_day_bounds(day)
@@ -222,14 +255,12 @@ def graphql_request(token: str, query: str) -> dict[str, Any]:
         headers={
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
-            # Do not log request/response headers (token lives in Authorization).
         },
     )
     try:
         with urllib.request.urlopen(request, timeout=120) as response:
             raw = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
-        # Never include headers (may carry Authorization). Body may still help debug.
         detail = ""
         try:
             detail = exc.read().decode("utf-8", errors="replace")[:500]
@@ -243,13 +274,10 @@ def graphql_request(token: str, query: str) -> dict[str, Any]:
         payload = json.loads(raw)
     except json.JSONDecodeError as exc:
         raise GraphQLError(f"invalid JSON from Cloudflare GraphQL: {exc}") from None
-
     if not isinstance(payload, dict):
         raise GraphQLError("Cloudflare GraphQL response was not an object")
-
     errors = payload.get("errors")
     if errors:
-        # Safe summary only — no headers, no token.
         messages = []
         if isinstance(errors, list):
             for item in errors:
@@ -260,7 +288,6 @@ def graphql_request(token: str, query: str) -> dict[str, Any]:
         else:
             messages.append(str(errors))
         raise GraphQLError("GraphQL errors: " + "; ".join(messages))
-
     data = payload.get("data")
     if not isinstance(data, dict):
         raise GraphQLError("Cloudflare GraphQL response missing data")
@@ -270,7 +297,6 @@ def graphql_request(token: str, query: str) -> dict[str, Any]:
 def extract_daily_alias_visits(
     data: dict[str, Any], days: list[date]
 ) -> dict[str, int]:
-    """Parse aliased daily groups → MYT YYYY-MM-DD → visits."""
     try:
         accounts = data["viewer"]["accounts"]
     except (KeyError, TypeError) as exc:
@@ -280,17 +306,11 @@ def extract_daily_alias_visits(
     account = accounts[0]
     if not isinstance(account, dict):
         raise GraphQLError("accounts[0] was not an object")
-
     out: dict[str, int] = {}
     for day in days:
         alias = day_alias(day)
         groups = account.get(alias)
-        if groups is None:
-            out[day.isoformat()] = 0
-            continue
-        if not isinstance(groups, list):
-            raise GraphQLError(f"{alias} was not a list")
-        if not groups:
+        if groups is None or not isinstance(groups, list) or not groups:
             out[day.isoformat()] = 0
             continue
         try:
@@ -308,11 +328,9 @@ def fetch_daily_visits(
     end_day_exclusive: date,
     path: PathSplit | None = None,
 ) -> dict[str, int]:
-    """Fetch visits with one aliased single-day query per MYT day (batched)."""
     days = iter_myt_days(start_day, end_day_exclusive)
     if not days:
         return {}
-
     merged: dict[str, int] = {}
     for offset in range(0, len(days), DAY_QUERY_BATCH_SIZE):
         batch = days[offset : offset + DAY_QUERY_BATCH_SIZE]
@@ -322,135 +340,88 @@ def fetch_daily_visits(
     return merged
 
 
-def is_retention_error(exc: GraphQLError) -> bool:
-    msg = str(exc).lower()
-    return any(hint in msg for hint in _RETENTION_HINTS)
-
-
-def day_is_queryable(
+def fetch_days_contiguous(
     token: str,
     site: SiteConfig,
-    day: date,
+    days: list[date],
     path: PathSplit | None = None,
     *,
     fetch_fn: FetchFn = fetch_daily_visits,
-) -> bool:
-    """True if Cloudflare accepts a single-day query for this MYT day."""
-    try:
-        fetch_fn(token, site, day, day + timedelta(days=1), path)
-        return True
-    except GraphQLError as exc:
-        if is_retention_error(exc):
-            return False
-        raise
-
-
-def detect_retention_earliest(
-    token: str,
-    site: SiteConfig,
-    today_myt: date,
-    path: PathSplit | None = None,
-    *,
-    fetch_fn: FetchFn = fetch_daily_visits,
-) -> date:
-    """Earliest MYT day still queryable, clamped to TOTAL_START..yesterday."""
-    yesterday = today_myt - timedelta(days=1)
-    if yesterday < TOTAL_START:
-        return TOTAL_START
-
-    if day_is_queryable(token, site, TOTAL_START, path, fetch_fn=fetch_fn):
-        return TOTAL_START
-
-    if not day_is_queryable(token, site, yesterday, path, fetch_fn=fetch_fn):
-        raise GraphQLError(
-            f"Cloudflare retention probe failed even for yesterday "
-            f"({yesterday.isoformat()})"
-        )
-
-    # Binary search first queryable day in (TOTAL_START, yesterday].
-    lo = TOTAL_START + timedelta(days=1)
-    hi = yesterday
-    while lo < hi:
-        mid = lo + (hi - lo) // 2
-        if day_is_queryable(token, site, mid, path, fetch_fn=fetch_fn):
-            hi = mid
-        else:
-            lo = mid + timedelta(days=1)
-    return lo
-
-
-def prune_history(history: dict[str, int]) -> dict[str, int]:
-    """Keep only days on/after TOTAL_START (never drop those once stored)."""
-    start = TOTAL_START.isoformat()
-    kept: dict[str, int] = {}
-    for key, value in history.items():
-        day_key = str(key)
-        if day_key < start:
-            continue
-        kept[day_key] = int(value)
-    return dict(sorted(kept.items()))
-
-
-def merge_history(
-    existing: dict[str, int],
-    fresh: dict[str, int],
 ) -> dict[str, int]:
-    """Upsert fresh days into existing history; prune pre-TOTAL_START only."""
-    merged = {str(k): int(v) for k, v in existing.items()}
-    for day, visits in fresh.items():
-        merged[str(day)] = int(visits)
-    return prune_history(merged)
+    if not days:
+        return {}
+    fresh: dict[str, int] = {}
+    run_start = days[0]
+    prev = days[0]
+    for day in days[1:] + [None]:  # type: ignore[list-item]
+        if day is not None and day == prev + timedelta(days=1):
+            prev = day
+            continue
+        fresh.update(fetch_fn(token, site, run_start, prev + timedelta(days=1), path))
+        if day is None:
+            break
+        run_start = day
+        prev = day
+    return fresh
 
 
-def sum_days(daily: dict[str, int], days: list[str]) -> int:
-    return sum(int(daily.get(day, 0)) for day in days)
+# --- Rows / metrics ---------------------------------------------------------
 
 
-def plan_fetch_days(
-    prior_history: dict[str, int],
+def parse_rows(payload: dict[str, Any]) -> dict[str, dict[str, int]]:
+    """site_id → {YYYY-MM-DD → visits}."""
+    by_site: dict[str, dict[str, int]] = {site.id: {} for site in SITES}
+    rows = payload.get("rows")
+    if not isinstance(rows, list):
+        return by_site
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        site_id = str(row.get("site") or "")
+        day = str(row.get("date") or "")
+        if site_id not in by_site:
+            by_site[site_id] = {}
+        try:
+            by_site[site_id][day] = int(row.get("visits") or 0)
+        except (TypeError, ValueError):
+            continue
+    return by_site
+
+
+def rows_for_site(by_site: dict[str, dict[str, int]], site_id: str) -> dict[str, int]:
+    return dict(sorted((by_site.get(site_id) or {}).items()))
+
+
+def flatten_rows(by_site: dict[str, dict[str, int]]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for site_id in sorted(by_site.keys()):
+        for day, visits in sorted(by_site[site_id].items()):
+            rows.append({"site": site_id, "date": day, "visits": int(visits)})
+    return rows
+
+
+def sum_range(daily: dict[str, int], start: date, end_inclusive: date) -> int:
+    total = 0
+    for day in iter_myt_days(start, end_inclusive + timedelta(days=1)):
+        total += int(daily.get(day.isoformat(), 0))
+    return total
+
+
+def compute_site_metrics(
+    site: SiteConfig,
+    daily: dict[str, int],
     today_myt: date,
-    retention_earliest: date,
-    *,
-    full_refresh: bool = False,
-) -> list[date]:
-    """Days to (re)fetch: recent overlap + gaps, or every retained day if full_refresh."""
+) -> dict[str, Any]:
+    """Total = openingBalance + sum(rows on/after DAILY_START). Pre-DAILY_START ignored."""
     yesterday = today_myt - timedelta(days=1)
-    if yesterday < TOTAL_START:
-        return []
-
-    fetchable_start = max(TOTAL_START, retention_earliest)
-    if yesterday < fetchable_start:
-        return []
-
-    if full_refresh:
-        # Manual reseed: every day from TOTAL_START..yesterday still inside retention.
-        return iter_myt_days(fetchable_start, today_myt)
-
-    needed: set[date] = set()
-
-    overlap_start = max(
-        fetchable_start,
-        yesterday - timedelta(days=OVERLAP_DAYS - 1),
-    )
-    needed.update(iter_myt_days(overlap_start, today_myt))
-
-    for day in iter_myt_days(fetchable_start, today_myt):
-        if day.isoformat() not in prior_history:
-            needed.add(day)
-
-    return sorted(needed)
-
-
-def metrics_from_history(
-    history: dict[str, int],
-    today_myt: date,
-    *,
-    note: str | None = None,
-) -> "SeriesResult":
-    """Derive yesterday / 7d / 30d / Total from stored history (TOTAL_START..yesterday)."""
-    history = prune_history(history)
-    yesterday = today_myt - timedelta(days=1)
-    yesterday_key = yesterday.isoformat()
+    daily_contrib = 0
+    for day_key, visits in daily.items():
+        try:
+            day = date.fromisoformat(day_key)
+        except ValueError:
+            continue
+        if day >= DAILY_START and day <= yesterday:
+            daily_contrib += int(visits)
 
     days_7 = [
         (today_myt - timedelta(days=offset)).isoformat() for offset in range(7, 0, -1)
@@ -460,107 +431,162 @@ def metrics_from_history(
         for offset in range(SERIES_DAYS, 0, -1)
     ]
 
-    total = 0
-    if yesterday >= TOTAL_START:
-        for day in iter_myt_days(TOTAL_START, today_myt):
-            total += int(history.get(day.isoformat(), 0))
-
-    return SeriesResult(
-        yesterday=int(history.get(yesterday_key, 0)),
-        last_7_days=sum_days(history, days_7),
-        last_30_days=sum_days(history, days_30),
-        total=total,
-        total_since=TOTAL_START.isoformat(),
-        daily_30=[{"date": d, "visits": int(history.get(d, 0))} for d in days_30],
-        history=history,
-        note=note,
-    )
-
-
-@dataclass
-class SeriesResult:
-    yesterday: int
-    last_7_days: int
-    last_30_days: int
-    total: int
-    total_since: str | None
-    daily_30: list[dict[str, Any]]
-    history: dict[str, int]
-    note: str | None = None
+    out: dict[str, Any] = {
+        "site": site.id,
+        "name": site.name,
+        "url": site.url or f"https://{site.name}/",
+        "openingBalance": {
+            "value": int(site.opening.value),
+            "start": site.opening.start.isoformat(),
+            "through": site.opening.through.isoformat(),
+        },
+        "total": int(site.opening.value) + daily_contrib,
+        "yesterday": int(daily.get(yesterday.isoformat(), 0)),
+        "last7": sum(int(daily.get(d, 0)) for d in days_7),
+        "last30": sum(int(daily.get(d, 0)) for d in days_30),
+    }
+    if site.opening.note:
+        out["openingBalance"]["note"] = site.opening.note
+        out["note"] = site.opening.note
+    return out
 
 
-def empty_series(note: str | None = None) -> SeriesResult:
-    return SeriesResult(
-        yesterday=0,
-        last_7_days=0,
-        last_30_days=0,
-        total=0,
-        total_since=TOTAL_START.isoformat(),
-        daily_30=[],
-        history={},
-        note=note,
-    )
-
-
-def build_series(
-    token: str,
-    site: SiteConfig,
+def plan_nightly_days(
+    existing_daily: dict[str, int],
     today_myt: date,
-    prior_history: dict[str, int],
-    path: PathSplit | None = None,
     *,
-    fetch_fn: FetchFn = fetch_daily_visits,
-    retention_earliest: date | None = None,
-    full_refresh: bool = False,
-) -> SeriesResult:
-    if path is not None and not path.tracking:
-        days_30 = [
-            (today_myt - timedelta(days=offset)).isoformat()
-            for offset in range(SERIES_DAYS, 0, -1)
-        ]
-        return SeriesResult(
-            yesterday=0,
-            last_7_days=0,
-            last_30_days=0,
-            total=0,
-            total_since=TOTAL_START.isoformat(),
-            daily_30=[{"date": d, "visits": 0} for d in days_30],
-            history={},
-            note="tracking starts soon",
-        )
+    force_date: date | None = None,
+) -> list[date]:
+    """Days to fetch for nightly refresh (post-DAILY_START only).
 
-    kept_prior = prune_history(prior_history)
-    if retention_earliest is None:
-        retention_earliest = detect_retention_earliest(
-            token, site, today_myt, path, fetch_fn=fetch_fn
-        )
+    - Always (re)fetch the MYT day that just ended (idempotent overwrite).
+    - Backfill missing days inside a ≤ BACKFILL_CAP_DAYS window.
+    - Never re-pull an already-saved day except yesterday or --date.
+    - Never touch frozen pre-DAILY_START rows.
+    """
+    yesterday = today_myt - timedelta(days=1)
+    if yesterday < DAILY_START and force_date is None:
+        return []
 
-    to_fetch = plan_fetch_days(
-        kept_prior,
-        today_myt,
-        retention_earliest,
-        full_refresh=full_refresh,
+    if force_date is not None:
+        if force_date > yesterday:
+            raise ValueError("cannot fetch an incomplete MYT day")
+        return [force_date]
+
+    needed: set[date] = set()
+    window_start = max(
+        DAILY_START,
+        yesterday - timedelta(days=BACKFILL_CAP_DAYS - 1),
     )
-    fresh: dict[str, int] = {}
-    if to_fetch:
-        # Fetch as contiguous batches where possible, but plan_fetch_days may
-        # return a sparse set — group into contiguous runs.
-        run_start = to_fetch[0]
-        prev = to_fetch[0]
-        for day in to_fetch[1:] + [None]:  # type: ignore[list-item]
-            if day is not None and day == prev + timedelta(days=1):
-                prev = day
-                continue
-            fresh.update(
-                fetch_fn(token, site, run_start, prev + timedelta(days=1), path)
-            )
-            if day is None:
-                break
-            run_start = day
-            prev = day
+    for day in iter_myt_days(window_start, today_myt):
+        key = day.isoformat()
+        if day == yesterday:
+            needed.add(day)
+        elif key not in existing_daily:
+            needed.add(day)
 
-    history = merge_history(kept_prior, fresh)
-    return metrics_from_history(history, today_myt)
+    return sorted(d for d in needed if d >= DAILY_START)
+
+
+def plan_seed_history_days(site: SiteConfig) -> list[date]:
+    """Frozen pre-DAILY_START history: ~30 days through OPENING_BALANCE_THROUGH.
+
+    Never starts before the site's opening start date.
+    """
+    through = OPENING_BALANCE_THROUGH
+    start = max(site.opening.start, through - timedelta(days=SERIES_DAYS - 1))
+    if start > through:
+        return []
+    return iter_myt_days(start, through + timedelta(days=1))
+
+
+def build_payload_from_rows(
+    by_site: dict[str, dict[str, int]],
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    now_myt = myt_now(now)
+    today = now_myt.date()
+    sites_out = [
+        compute_site_metrics(site, rows_for_site(by_site, site.id), today)
+        for site in SITES
+    ]
+    return {
+        "schemaVersion": SCHEMA_VERSION,
+        "generatedAt": now_myt.isoformat(timespec="seconds"),
+        "dailyStart": DAILY_START.isoformat(),
+        "openingBalanceThrough": OPENING_BALANCE_THROUGH.isoformat(),
+        "accountTag": ACCOUNT_TAG,
+        "filters": {"bot": 0, "userAgentOS_neq": "Linux"},
+        "note": (
+            "Approximate unique visits (Cloudflare Web Analytics / RUM); "
+            "bots and Linux user-agents excluded. MYT calendar days. "
+            "Total = openingBalance (site start through "
+            f"{OPENING_BALANCE_THROUGH.isoformat()}) + sum of rows on/after "
+            f"{DAILY_START.isoformat()}. Rows only grow; pre-"
+            f"{DAILY_START.isoformat()} rows are frozen after --seed-history."
+        ),
+        "sites": sites_out,
+        "rows": flatten_rows(by_site),
+    }
+
+
+def run_refresh(
+    token: str,
+    existing: dict[str, Any],
+    *,
+    now: datetime | None = None,
+    force_date: date | None = None,
+    seed_history: bool = False,
+    fetch_fn: FetchFn = fetch_daily_visits,
+) -> dict[str, Any]:
+    now_myt = myt_now(now)
+    today = now_myt.date()
+    by_site = parse_rows(existing)
+
+    for site in SITES:
+        current = rows_for_site(by_site, site.id)
+        if seed_history:
+            to_fetch = plan_seed_history_days(site)
+            # Seed only fills missing frozen days — never overwrite existing.
+            to_fetch = [d for d in to_fetch if d.isoformat() not in current]
+        else:
+            to_fetch = plan_nightly_days(
+                current, today, force_date=force_date
+            )
+
+        if to_fetch:
+            fresh = fetch_days_contiguous(
+                token, site, to_fetch, fetch_fn=fetch_fn
+            )
+            for day_key, visits in fresh.items():
+                day = date.fromisoformat(day_key)
+                if seed_history and day >= DAILY_START:
+                    continue  # seed-history is frozen pre-DAILY_START only
+                if (
+                    not seed_history
+                    and day < DAILY_START
+                    and force_date is None
+                ):
+                    continue  # nightly never writes frozen rows
+                already = day_key in current
+                if already and not seed_history:
+                    # Overwrite only yesterday or explicit --date.
+                    if force_date is not None and day == force_date:
+                        current[day_key] = int(visits)
+                    elif force_date is None and day == today - timedelta(days=1):
+                        current[day_key] = int(visits)
+                    # else: keep existing (never re-pull saved)
+                else:
+                    current[day_key] = int(visits)
+        by_site[site.id] = dict(sorted(current.items()))
+
+    return build_payload_from_rows(by_site, now=now_myt)
+
+
+def empty_payload(now: datetime | None = None) -> dict[str, Any]:
+    """Schema-shaped file with opening balances and no daily rows yet."""
+    return build_payload_from_rows({site.id: {} for site in SITES}, now=now)
 
 
 def load_existing(path: Path) -> dict[str, Any]:
@@ -573,262 +599,7 @@ def load_existing(path: Path) -> dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
-def prior_site_history(existing: dict[str, Any], site_id: str) -> dict[str, int]:
-    sites = existing.get("sites")
-    if not isinstance(sites, list):
-        return {}
-    for item in sites:
-        if isinstance(item, dict) and item.get("id") == site_id:
-            history = item.get("history") or {}
-            if isinstance(history, dict):
-                out: dict[str, int] = {}
-                for key, value in history.items():
-                    try:
-                        out[str(key)] = int(value)
-                    except (TypeError, ValueError):
-                        continue
-                return out
-    return {}
-
-
-def prior_path_history(
-    existing: dict[str, Any], site_id: str, path_id: str
-) -> dict[str, int]:
-    sites = existing.get("sites")
-    if not isinstance(sites, list):
-        return {}
-    for item in sites:
-        if not (isinstance(item, dict) and item.get("id") == site_id):
-            continue
-        paths = item.get("paths") or []
-        if not isinstance(paths, list):
-            return {}
-        for path_item in paths:
-            if isinstance(path_item, dict) and path_item.get("id") == path_id:
-                history = path_item.get("history") or {}
-                if isinstance(history, dict):
-                    out: dict[str, int] = {}
-                    for key, value in history.items():
-                        try:
-                            out[str(key)] = int(value)
-                        except (TypeError, ValueError):
-                            continue
-                    return out
-    return {}
-
-
-def series_to_dict(series: SeriesResult, *, include_history: bool = True) -> dict[str, Any]:
-    payload: dict[str, Any] = {
-        "yesterday": series.yesterday,
-        "last_7_days": series.last_7_days,
-        "last_30_days": series.last_30_days,
-        "total": series.total,
-        "total_since": series.total_since,
-        "daily_30": series.daily_30,
-    }
-    if include_history:
-        payload["history"] = series.history
-    if series.note:
-        payload["note"] = series.note
-    return payload
-
-
-DATA_NOTE = (
-    "Numbers are approximate Cloudflare Web Analytics (RUM) unique visits; "
-    "bots and Linux user-agents are excluded. Total is a running sum of "
-    f"complete MYT days from {TOTAL_START.isoformat()} through yesterday, "
-    "kept in per-day history as API retention rolls forward."
-)
-
-
-def build_payload(
-    token: str,
-    existing: dict[str, Any],
-    now: datetime | None = None,
-    *,
-    fetch_fn: FetchFn = fetch_daily_visits,
-    retention_earliest: date | None = None,
-    full_refresh: bool = False,
-) -> dict[str, Any]:
-    now_myt = myt_now(now)
-    today = now_myt.date()
-    sites_out: list[dict[str, Any]] = []
-
-    # Probe retention once with the first site (same account / dataset).
-    probed = retention_earliest
-    if probed is None and SITES:
-        probed = detect_retention_earliest(
-            token, SITES[0], today, fetch_fn=fetch_fn
-        )
-
-    for site in SITES:
-        series = build_series(
-            token,
-            site,
-            today,
-            prior_site_history(existing, site.id),
-            fetch_fn=fetch_fn,
-            retention_earliest=probed,
-            full_refresh=full_refresh,
-        )
-        entry: dict[str, Any] = {
-            "id": site.id,
-            "name": site.name,
-            "url": site.url or f"https://{site.name}/",
-            **series_to_dict(series),
-        }
-        if site.paths:
-            path_entries: list[dict[str, Any]] = []
-            for path in site.paths:
-                path_series = build_series(
-                    token,
-                    site,
-                    today,
-                    prior_path_history(existing, site.id, path.id),
-                    path=path,
-                    fetch_fn=fetch_fn,
-                    retention_earliest=probed,
-                    full_refresh=full_refresh,
-                )
-                path_entries.append(
-                    {
-                        "id": path.id,
-                        "name": path.name,
-                        **series_to_dict(path_series),
-                    }
-                )
-            entry["paths"] = path_entries
-        sites_out.append(entry)
-
-    return {
-        "generated_at": now_myt.isoformat(timespec="seconds"),
-        "timezone": "Asia/Kuching",
-        "status": "ok",
-        "account_tag": ACCOUNT_TAG,
-        "total_start": TOTAL_START.isoformat(),
-        "filters": {"bot": 0, "userAgentOS_neq": "Linux"},
-        "note": DATA_NOTE,
-        "sites": sites_out,
-    }
-
-
-def placeholder_payload(now: datetime | None = None) -> dict[str, Any]:
-    now_myt = myt_now(now)
-    today = now_myt.date()
-    days_30 = [
-        (today - timedelta(days=offset)).isoformat()
-        for offset in range(SERIES_DAYS, 0, -1)
-    ]
-    sites_out: list[dict[str, Any]] = []
-    for site in SITES:
-        entry: dict[str, Any] = {
-            "id": site.id,
-            "name": site.name,
-            "url": site.url or f"https://{site.name}/",
-            "yesterday": None,
-            "last_7_days": None,
-            "last_30_days": None,
-            "total": None,
-            "total_since": TOTAL_START.isoformat(),
-            "daily_30": [{"date": d, "visits": None} for d in days_30],
-            "history": {},
-            "note": "awaiting first data refresh",
-        }
-        if site.paths:
-            entry["paths"] = [
-                {
-                    "id": path.id,
-                    "name": path.name,
-                    "yesterday": None,
-                    "last_7_days": None,
-                    "last_30_days": None,
-                    "total": None,
-                    "total_since": TOTAL_START.isoformat(),
-                    "daily_30": [{"date": d, "visits": None} for d in days_30],
-                    "history": {},
-                    "note": (
-                        "tracking starts soon"
-                        if not path.tracking
-                        else "awaiting first data refresh"
-                    ),
-                }
-                for path in site.paths
-            ]
-        sites_out.append(entry)
-    return {
-        "generated_at": None,
-        "timezone": "Asia/Kuching",
-        "status": "placeholder",
-        "account_tag": ACCOUNT_TAG,
-        "total_start": TOTAL_START.isoformat(),
-        "filters": {"bot": 0, "userAgentOS_neq": "Linux"},
-        "note": (
-            "Placeholder skeleton — run scripts/dashboard_data.py with "
-            "CLOUDFLARE_ANALYTICS_TOKEN to fill real numbers. "
-            + DATA_NOTE
-        ),
-        "sites": sites_out,
-    }
-
-
-def migrate_running_total_payload(
-    payload: dict[str, Any],
-    *,
-    today_myt: date | None = None,
-) -> dict[str, Any]:
-    """Recompute metrics from stored history for TOTAL_START running totals."""
-    if today_myt is None:
-        # Seed files end at a complete yesterday; infer from max history date + 1.
-        max_day: date | None = None
-        for site in payload.get("sites") or []:
-            if not isinstance(site, dict):
-                continue
-            for key in (site.get("history") or {}):
-                try:
-                    day = date.fromisoformat(str(key))
-                except ValueError:
-                    continue
-                if max_day is None or day > max_day:
-                    max_day = day
-        today_myt = (max_day + timedelta(days=1)) if max_day else myt_now().date()
-
-    sites_out: list[dict[str, Any]] = []
-    for site in payload.get("sites") or []:
-        if not isinstance(site, dict):
-            continue
-        cleaned: dict[str, int] = {}
-        for k, v in (site.get("history") or {}).items():
-            try:
-                cleaned[str(k)] = int(v)
-            except (TypeError, ValueError):
-                continue
-        series = metrics_from_history(cleaned, today_myt)
-        entry = {
-            "id": site.get("id"),
-            "name": site.get("name"),
-            "url": site.get("url"),
-            **series_to_dict(series),
-        }
-        if site.get("note"):
-            entry["note"] = site["note"]
-        sites_out.append(entry)
-
-    generated = payload.get("generated_at")
-    return {
-        "generated_at": generated,
-        "timezone": payload.get("timezone") or "Asia/Kuching",
-        "status": payload.get("status") or "ok",
-        "account_tag": payload.get("account_tag") or ACCOUNT_TAG,
-        "total_start": TOTAL_START.isoformat(),
-        "filters": payload.get("filters")
-        or {"bot": 0, "userAgentOS_neq": "Linux"},
-        "note": DATA_NOTE,
-        "sites": sites_out,
-    }
-
-
 def write_json(path: Path, payload: dict[str, Any]) -> bool:
-    """Write pretty JSON. Returns True if file contents changed."""
     text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
     previous = path.read_text(encoding="utf-8") if path.is_file() else None
     if previous == text:
@@ -858,22 +629,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="output path (default: dashboard/data.json)",
     )
     parser.add_argument(
+        "--init",
         "--placeholder",
+        dest="init",
         action="store_true",
-        help="write skeleton data.json without calling the API",
+        help="write schema-shaped data.json with opening balances and empty rows",
     )
     parser.add_argument(
-        "--migrate-seed",
-        type=Path,
-        help="migrate a dry-run JSON into running-total shape without calling the API",
-    )
-    parser.add_argument(
-        "--full-refresh",
+        "--seed-history",
         action="store_true",
         help=(
-            "manual reseed: re-fetch every MYT day from TOTAL_START through "
-            "yesterday still inside Cloudflare retention (nightly job must not use this)"
+            "one-time: fetch frozen pre-dailyStart history (~30d through "
+            f"{OPENING_BALANCE_THROUGH.isoformat()}, not before each site start)"
         ),
+    )
+    parser.add_argument(
+        "--date",
+        type=str,
+        help="force re-fetch one MYT date (YYYY-MM-DD), overwriting that row",
     )
     return parser.parse_args(argv)
 
@@ -884,48 +657,45 @@ def main(argv: list[str] | None = None) -> int:
     if not out_path.is_absolute():
         out_path = ROOT / out_path
 
-    if args.placeholder:
-        changed = write_json(out_path, placeholder_payload())
+    if args.init:
+        changed = write_json(out_path, empty_payload())
         print(
-            f"Wrote placeholder {'(changed)' if changed else '(unchanged)'} → "
+            f"Wrote init {'(changed)' if changed else '(unchanged)'} → "
             f"{display_path(out_path)}"
         )
         return 0
 
-    if args.migrate_seed is not None:
-        seed_path = args.migrate_seed
-        if not seed_path.is_absolute():
-            seed_path = ROOT / seed_path
-        raw = json.loads(seed_path.read_text(encoding="utf-8"))
-        if not isinstance(raw, dict):
-            print("migrate-seed file must be a JSON object", file=sys.stderr)
+    force_date: date | None = None
+    if args.date:
+        try:
+            force_date = date.fromisoformat(args.date)
+        except ValueError:
+            print(f"invalid --date {args.date!r}; use YYYY-MM-DD", file=sys.stderr)
             return 2
-        payload = migrate_running_total_payload(raw)
-        changed = write_json(out_path, payload)
-        print(
-            f"Migrated seed {'(changed)' if changed else '(unchanged)'} → "
-            f"{display_path(out_path)}"
-        )
-        return 0
 
     token = os.environ.get("CLOUDFLARE_ANALYTICS_TOKEN", "").strip()
     if not token:
         print(
             "CLOUDFLARE_ANALYTICS_TOKEN is required "
-            "(or pass --placeholder / --migrate-seed).",
+            "(or pass --init).",
             file=sys.stderr,
         )
         return 2
 
     existing = load_existing(out_path)
     try:
-        payload = build_payload(
-            token, existing, full_refresh=bool(args.full_refresh)
+        payload = run_refresh(
+            token,
+            existing,
+            force_date=force_date,
+            seed_history=bool(args.seed_history),
         )
     except GraphQLError as exc:
-        # Fail loudly; do not overwrite good data with partial zeros.
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
 
     changed = write_json(out_path, payload)
     print(

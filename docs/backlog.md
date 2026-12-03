@@ -32,7 +32,8 @@ Practical next tasks from the current repo audit. Keep this list grounded in mai
 
 ## Technical cleanup
 
-- [ ] After the first successful `dashboard-data` workflow (or a local `CLOUDFLARE_ANALYTICS_TOKEN` run), replace the placeholder `dashboard/data.json` with real visit numbers and confirm the `/dashboard/` cards render.
+- [ ] After the first successful nightly `dashboard-data` workflow (post-2026-12-03), confirm Dec-3 rows land and Totals move above the opening balances (190 / 3110 / 470). Optional: run `--seed-history` once for sparkline rows.
+- [ ] sde2030.com opening balance is provisional (470 from 2026-08-20); Nazirul may switch to 430 with start 2026-09-01 in `OPENING_BALANCE_VALUES` / `SITE_OPENING_STARTS`.
 - [ ] Remove `.DS_Store` from the repository if it is tracked; otherwise ensure `.gitignore` prevents it from being added.
 - [ ] If CSS changes, update the `styles.css?v=` cache-busting query consistently across public pages (currently `v=50` after contact Projects merge / Games section removal).
 - [ ] PCDS and SDE declared production-browser favicons share a solid-S silhouette (colour only). Contact page keeps those declared marks as mono sources; no alternate favicon substitution.

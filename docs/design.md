@@ -43,7 +43,7 @@ Rules:
 - Experience, writing, and article pages share a header: site name plus a primary nav (Experience, Writing, Experiments). At `38rem` and below the nav becomes a CSS checkbox menu. There is no menu script.
 - The custom GitHub Pages 404 page (`404.html`) uses that same header and footer, with absolute `/…` asset and nav paths so styles and links still resolve when Pages serves the file under a nested missing URL.
 - The contact microsite (`/contact/`) has no site header. It uses a centred portrait, one bio paragraph, stacked rounded-rectangular bars (left square thumbnail + centred title), and a single Projects list that includes public experiment domains plus polah.app play links. It borrows link-hub bar geometry, not third-party branding, and does not change homepage or shared nav on other pages.
-- The site visits page (`/dashboard/`) omits the site header (like `/contact/`), keeps the shared footer, and uses portfolio tokens. Title plus one meta line (`Last updated: <D Mon YYYY, h:mm AM/PM>.` from `data.json` `generated_at`), then cards in a responsive grid: site name as a normal dashed text link, yesterday / 7d / 30d / total, inline SVG 30-day sparkline. Back link reuses `nav.article-end > a` (“← Back home”) exactly as on `experience.html`. Page-specific rules in `dashboard/dashboard.css`; behaviour in `dashboard/dashboard.js` (fetch `data.json` only).
+- The site visits page (`/dashboard/`) omits the site header (like `/contact/`), keeps the shared footer, and uses portfolio tokens. Title plus one meta line (`Last updated: <D Mon YYYY, h:mm AM/PM>.` from `data.json` `generatedAt`), then cards in a responsive grid: site name as a normal dashed text link, yesterday / 7d / 30d / total, inline SVG 30-day sparkline. Back link reuses `nav.article-end > a` (“← Back home”) exactly as on `experience.html`. Page-specific rules in `dashboard/dashboard.css`; behaviour in `dashboard/dashboard.js` (fetch `data.json` only).
 - Secondary pages use a centered article-style column.
 - Sections are separated by thin borders and clear headings.
 
@@ -228,27 +228,39 @@ Avoid inflated claims, buzzword-heavy copy, and generic portfolio language.
 
 ## Site visits dashboard
 
-`/dashboard/` shows approximate unique visits for a small hardcoded site list (PoC: `hafiy.my`, `pcds2030.com`, `sde2030.com`). Site definitions live in `scripts/dashboard_data.py` as one config list (`name`, `siteTag`, optional `hosts`, optional path splits) so new sites are a one-line entry later.
+`/dashboard/` shows approximate unique visits for a small hardcoded site list (PoC: `hafiy.my`, `pcds2030.com`, `sde2030.com`). Site definitions live in `scripts/dashboard_data.py` as one config list (`name`, `siteTag`, `openingBalance` `{value, start, through}`, optional `hosts`, optional path splits) so new sites are a one-line entry later. Opening-balance integers and start dates are edited in one place at the top of that script (`OPENING_BALANCE_VALUES` / `SITE_OPENING_STARTS` / optional `OPENING_BALANCE_NOTES`).
 
-**Data.** Nightly GitHub Actions workflow `.github/workflows/dashboard-data.yml` runs at `cron: "0 16 * * *"` (00:00 MYT) and on `workflow_dispatch`. It calls `python3 scripts/dashboard_data.py --out dashboard/data.json` with `CLOUDFLARE_ANALYTICS_TOKEN` (repo secret). The script queries Cloudflare GraphQL `rumPageloadEventsAdaptiveGroups` / `sum { visits }` for account `99c162f57189ba66f8baedb6c9d9a2ed`, always filtering `{bot:0}` and `{userAgentOS_neq:"Linux"}`, and converts each MYT calendar day to UTC `datetime_geq` / `datetime_lt` (midnight MYT = `…T16:00:00Z`). **Each MYT day is its own aliased field** (`dYYYYMMDD: rumPageloadEventsAdaptiveGroups(limit: 1, …)`) in batches of ~35 aliases — do not query a multi-week window in one field (that raises `sampleInterval` and inflates visits). **`TOTAL_START` = 2026-09-04 (MYT)** is the fixed start for **Total** (running sum of complete MYT days through yesterday). Each run loads existing `history`, probes real Cloudflare retention (does not assume 90 days), re-fetches a short recent overlap (~10 MYT days) plus any missing days still inside retention, upserts by date, and **never drops** stored days on/after `TOTAL_START` even after the API can no longer return them. Yesterday / 7d / 30d come from the same series. GraphQL failures abort without rewriting good `data.json`. The workflow commits `dashboard/data.json` only when the file changes (default `GITHUB_TOKEN`, `contents: write`, `github-actions[bot]`).
+**Data.** Nightly GitHub Actions workflow `.github/workflows/dashboard-data.yml` runs at `cron: "0 16 * * *"` (00:00 MYT) and on `workflow_dispatch`. It calls `python3 scripts/dashboard_data.py --out dashboard/data.json` with `CLOUDFLARE_ANALYTICS_TOKEN` (repo secret). The script queries Cloudflare GraphQL `rumPageloadEventsAdaptiveGroups` / `sum { visits }` for account `99c162f57189ba66f8baedb6c9d9a2ed`, always filtering `{bot:0}` and `{userAgentOS_neq:"Linux"}`, and converts each MYT calendar day to UTC `datetime_geq` / `datetime_lt` (midnight MYT = `…T16:00:00Z`). **Each MYT day is its own aliased field** (`dYYYYMMDD: rumPageloadEventsAdaptiveGroups(limit: 1, …)`) in batches of ~35 aliases — do not query a multi-week window in one field (that raises `sampleInterval` and inflates visits).
 
-**UI.** No navbar. Title **Site visits**, then one lede from `generated_at`: `Last updated: <D Mon YYYY, h:mm AM/PM>.` (no MYT suffix on the page). Do not put “unique visits approximate” or “totals since …” on the page — those stay in docs. Three cards in one desktop row (`repeat(3, …)` from `40rem` up; single column below). Each card: linked site name (global dashed text-link style), yesterday / 7d / 30d / total, 30-day SVG trend — no Open pills, no per-card since line, no footer approximate note. Back home: `nav.article-end > a` matching `experience.html`. Cache-bust: shared `styles.css?v=50`, dashboard assets `dashboard.css?v=4` / `dashboard.js?v=3`.
+**Total semantics (opening balance).** Each site carries a fixed `openingBalance` covering unique visits from that site’s first Cloudflare day through **2026-12-02 (MYT)**:
 
-**Sampling drift / filters.** Numbers are approximate Cloudflare Web Analytics (RUM) unique visits; bots and Linux user-agents are excluded. **Total** runs from **4 Sep 2026 (MYT)** (`total_since` / `total_start` in `data.json`, not shown on the page). Even with one aliased query per MYT day, adaptive sampling on older days can make the rolling **30-day** sum drift between runs (dry-run examples: hafiy 119 vs 169, pcds 1219 vs 1319). **7-day** totals matched direct same-filter queries exactly. Treat the page as approximate, not a ledger.
+| site | start | through | value |
+| --- | --- | --- | ---: |
+| `hafiy.my` (incl. `www`) | 2026-10-17 | 2026-12-02 | 190 |
+| `pcds2030.com` | 2026-09-03 | 2026-12-02 | 3110 |
+| `sde2030.com` | 2026-08-20 | 2026-12-02 | 470 (provisional; Nazirul may switch to **430** with start **2026-09-01** — one-line config). Note: `sum of 2 queries (93-day cap)`. |
 
-**Local dry-run / manual reseed.** The VM / agents usually lack the token. Skeleton: `python3 scripts/dashboard_data.py --placeholder`. Nightly / normal fill (overlap + gaps only):
+`dailyStart` = **2026-12-03**. **Total = openingBalance.value + sum of `rows` on/after `dailyStart`.** Pre-`dailyStart` rows (optional sparkline history) do **not** add to Total. Until the first nightly row lands, totals are exactly 190 / 3110 / 470.
+
+**Nightly behaviour.** Each run loads existing `rows`, (re)fetches the MYT day that just ended, and backfills missing days inside a ≤ ~7-day window after `dailyStart`. It never re-pulls an already-saved day except yesterday or an explicit `--date YYYY-MM-DD`. Pre-`dailyStart` rows are frozen after `--seed-history` and are never rewritten by nightly. GraphQL failures abort without rewriting good `data.json`. The workflow commits `dashboard/data.json` only when the file changes (default `GITHUB_TOKEN`, `contents: write`, `github-actions[bot]`). Schema (`schemaVersion: 2`): `generatedAt`, `dailyStart`, `openingBalanceThrough`, `sites[]` (with nested `openingBalance: {value, start, through, note?}`), flat `rows[]` `{site, date, visits}`.
+
+**UI.** No navbar. Title **Site visits**, then one lede from `generatedAt`: `Last updated: <D Mon YYYY, h:mm AM/PM>.` (no MYT suffix on the page). Do not put “unique visits approximate” or “totals since …” on the page — those stay in docs. Three cards in one desktop row (`repeat(3, …)` from `40rem` up; single column below). Each card: linked site name (global dashed text-link style), yesterday / 7d / 30d / total, 30-day SVG trend built from `rows` — no Open pills, no per-card since line, no footer approximate note. Back home: `nav.article-end > a` matching `experience.html`. Cache-bust: shared `styles.css?v=50`, dashboard assets `dashboard.css?v=4` / `dashboard.js?v=4`.
+
+**Sampling drift / filters.** Numbers are approximate Cloudflare Web Analytics (RUM) unique visits; bots and Linux user-agents are excluded. Even with one aliased query per MYT day, adaptive sampling on older days can make the rolling **30-day** sum drift between runs. Treat the page as approximate, not a ledger.
+
+**Local dry-run / seed.** The VM / agents usually lack the token. Skeleton with opening balances and empty rows: `python3 scripts/dashboard_data.py --init`. Nightly / normal fill:
 
 ```sh
 CLOUDFLARE_ANALYTICS_TOKEN='…' python3 scripts/dashboard_data.py --out dashboard/data.json
 ```
 
-Manual reseed of every retained day from `TOTAL_START` (keep older stored history; **do not** put `--full-refresh` on the nightly workflow):
+One-time frozen pre-`dailyStart` sparkline history (~30 MYT days through 2026-12-02, never before each site’s opening start):
 
 ```sh
-CLOUDFLARE_ANALYTICS_TOKEN='…' python3 scripts/dashboard_data.py --full-refresh --out dashboard/data.json
+CLOUDFLARE_ANALYTICS_TOKEN='…' python3 scripts/dashboard_data.py --seed-history --out dashboard/data.json
 ```
 
-Do not invent production metrics as if they were real.
+Do not invent production metrics as if they were real. Do **not** put `--seed-history` on the nightly workflow.
 
 ## Analytics
 

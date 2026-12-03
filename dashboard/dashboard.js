@@ -71,11 +71,16 @@
     return dayLabel + ", " + hour + ":" + minute + " " + period;
   }
 
+  function generatedAt(data) {
+    return (data && (data.generatedAt || data.generated_at)) || "";
+  }
+
   function buildMeta(data) {
-    if (!data || data.status === "placeholder" || !data.generated_at) {
+    var iso = generatedAt(data);
+    if (!iso) {
       return "Last updated: —";
     }
-    var updated = formatUpdatedStamp(data.generated_at);
+    var updated = formatUpdatedStamp(iso);
     if (!updated) {
       return "Last updated: —";
     }
@@ -142,36 +147,6 @@
     );
   }
 
-  function pathBlock(paths) {
-    if (!paths || !paths.length) {
-      return "";
-    }
-    var rows = paths
-      .map(function (path) {
-        var note = path.note ? " · " + path.note : "";
-        return (
-          '<div class="dashboard-path">' +
-          '<p class="dashboard-path-name">' +
-          escapeHtml(path.name || path.id || "path") +
-          "</p>" +
-          '<p class="dashboard-path-stats">' +
-          formatNumber(path.yesterday) +
-          " yday · " +
-          formatNumber(path.last_7_days) +
-          " 7d · " +
-          formatNumber(path.last_30_days) +
-          " 30d · " +
-          formatNumber(path.total) +
-          " total" +
-          escapeHtml(note) +
-          "</p>" +
-          "</div>"
-        );
-      })
-      .join("");
-    return '<div class="dashboard-paths"><h3>Paths</h3>' + rows + "</div>";
-  }
-
   function escapeHtml(value) {
     return String(value)
       .replace(/&/g, "&amp;")
@@ -180,15 +155,77 @@
       .replace(/"/g, "&quot;");
   }
 
-  function card(site) {
+  function mytYmd(date) {
+    var parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kuching",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(date);
+    var map = {};
+    parts.forEach(function (part) {
+      if (part.type !== "literal") {
+        map[part.type] = part.value;
+      }
+    });
+    return map.year + "-" + map.month + "-" + map.day;
+  }
+
+  function addMytDays(ymd, delta) {
+    // Interpret ymd as a MYT calendar day, shift by delta days, return ymd.
+    var noonUtc = new Date(ymd + "T04:00:00Z"); // noon MYT ≈ 04:00Z
+    noonUtc.setUTCDate(noonUtc.getUTCDate() + delta);
+    return mytYmd(noonUtc);
+  }
+
+  function seriesFromRows(rows, siteId, endYmd, length) {
+    var byDate = {};
+    (rows || []).forEach(function (row) {
+      if (!row || row.site !== siteId) {
+        return;
+      }
+      byDate[row.date] = Number(row.visits) || 0;
+    });
+    var out = [];
+    var i;
+    for (i = length - 1; i >= 0; i -= 1) {
+      var day = addMytDays(endYmd, -i);
+      out.push({ date: day, visits: byDate[day] || 0 });
+    }
+    return out;
+  }
+
+  function trendEndDate(data) {
+    // Prefer yesterday relative to generatedAt; fall back to opening through.
+    var iso = generatedAt(data);
+    if (iso) {
+      var today = mytYmd(new Date(iso));
+      return addMytDays(today, -1);
+    }
+    return data.openingBalanceThrough || "2026-12-02";
+  }
+
+  function siteId(site) {
+    return site.site || site.id || "";
+  }
+
+  function card(site, data) {
     var note = site.note
       ? '<p class="dashboard-card-note">' + escapeHtml(site.note) + "</p>"
       : "";
     var href = site.url || "#";
-    var name = site.name || site.id || "site";
+    var name = site.name || siteId(site) || "site";
+    var id = siteId(site);
+    var last7 =
+      site.last7 !== undefined ? site.last7 : site.last_7_days;
+    var last30 =
+      site.last30 !== undefined ? site.last30 : site.last_30_days;
+    var daily =
+      site.daily_30 ||
+      seriesFromRows(data.rows, id, trendEndDate(data), 30);
     return (
       '<article class="dashboard-card" data-site="' +
-      escapeHtml(site.id || "") +
+      escapeHtml(id) +
       '">' +
       '<h2 class="dashboard-card-title">' +
       '<a href="' +
@@ -199,16 +236,15 @@
       "</h2>" +
       '<dl class="dashboard-metrics">' +
       metric("Yesterday", site.yesterday) +
-      metric("7 days", site.last_7_days) +
-      metric("30 days", site.last_30_days) +
+      metric("7 days", last7) +
+      metric("30 days", last30) +
       metric("Total", site.total) +
       "</dl>" +
       '<div class="dashboard-trend">' +
       '<p class="dashboard-trend-label">30-day trend</p>' +
-      sparkline(site.daily_30) +
+      sparkline(daily) +
       "</div>" +
       note +
-      pathBlock(site.paths) +
       "</article>"
     );
   }
@@ -221,7 +257,11 @@
         '<p class="dashboard-error">No sites in data.json yet.</p>';
       return;
     }
-    gridEl.innerHTML = sites.map(card).join("");
+    gridEl.innerHTML = sites
+      .map(function (site) {
+        return card(site, data);
+      })
+      .join("");
   }
 
   function fail(message) {

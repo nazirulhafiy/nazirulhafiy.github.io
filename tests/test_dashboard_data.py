@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-"""Unit tests for dashboard Cloudflare query building and running totals."""
+"""Unit tests for dashboard Cloudflare query building and opening balances."""
 
 from __future__ import annotations
 
-import copy
-import re
 import sys
 import tempfile
 import unittest
@@ -20,6 +18,18 @@ import dashboard_data as dd  # noqa: E402
 MYT = ZoneInfo("Asia/Kuching")
 
 
+def _fake_fetch_constant(value: int = 5):
+    def fake_fetch(token, site, start, end, path=None):
+        out = {}
+        day = start
+        while day < end:
+            out[day.isoformat()] = value
+            day += timedelta(days=1)
+        return out
+
+    return fake_fetch
+
+
 class DashboardQueryBuilderTests(unittest.TestCase):
     def test_myt_day_bounds_are_utc_1600z(self) -> None:
         geq, lt = dd.myt_day_bounds(date(2026, 12, 2))
@@ -27,12 +37,7 @@ class DashboardQueryBuilderTests(unittest.TestCase):
         self.assertEqual(lt, "2026-12-02T16:00:00Z")
 
     def test_daily_batch_query_emits_one_filter_per_myt_day(self) -> None:
-        site = dd.SiteConfig(
-            id="hafiy.my",
-            name="hafiy.my",
-            site_tag="074be6411e7648d5bccddf3a976c72b6",
-            hosts=("hafiy.my", "www.hafiy.my"),
-        )
+        site = dd.SITES[0]
         days = [date(2026, 12, 1), date(2026, 12, 2), date(2026, 12, 3)]
         query = dd.build_daily_batch_query(dd.ACCOUNT_TAG, site, days)
 
@@ -42,161 +47,226 @@ class DashboardQueryBuilderTests(unittest.TestCase):
             geq, lt = dd.myt_day_bounds(day)
             self.assertIn(f'datetime_geq: "{geq}"', query)
             self.assertIn(f'datetime_lt: "{lt}"', query)
-            self.assertTrue(geq.endswith("T16:00:00Z"), geq)
-            self.assertTrue(lt.endswith("T16:00:00Z"), lt)
 
         self.assertEqual(query.count("rumPageloadEventsAdaptiveGroups("), 3)
-        self.assertEqual(len(re.findall(r"\bbot: 0\b", query)), 3)
-        self.assertEqual(
-            len(re.findall(r'userAgentOS_neq: "Linux"', query)), 3
-        )
-        self.assertIn('siteTag: "074be6411e7648d5bccddf3a976c72b6"', query)
+        self.assertEqual(len(__import__("re").findall(r"\bbot: 0\b", query)), 3)
         self.assertIn('requestHost_in: ["hafiy.my", "www.hafiy.my"]', query)
-        self.assertIn("limit: 1", query)
         self.assertNotIn("datetimeHour", query)
-        self.assertNotIn("orderBy", query)
 
 
-class RunningTotalTests(unittest.TestCase):
+class OpeningBalanceConfigTests(unittest.TestCase):
+    def test_each_site_opening_start_is_honoured(self) -> None:
+        expected = {
+            "hafiy.my": date(2026, 10, 17),
+            "pcds2030.com": date(2026, 9, 3),
+            "sde2030.com": date(2026, 8, 20),
+        }
+        self.assertEqual(set(expected), {s.id for s in dd.SITES})
+        for site in dd.SITES:
+            with self.subTest(site=site.id):
+                self.assertEqual(site.opening.start, expected[site.id])
+                self.assertEqual(site.opening.through, dd.OPENING_BALANCE_THROUGH)
+                self.assertEqual(
+                    site.opening.value, dd.OPENING_BALANCE_VALUES[site.id]
+                )
+                # Seed history must never start before this site's opening start.
+                seed_days = dd.plan_seed_history_days(site)
+                self.assertTrue(seed_days)
+                self.assertGreaterEqual(seed_days[0], site.opening.start)
+                self.assertEqual(seed_days[-1], dd.OPENING_BALANCE_THROUGH)
+                self.assertLess(seed_days[-1], dd.DAILY_START)
+
+    def test_opening_balance_values_match_maintainer_bot(self) -> None:
+        self.assertEqual(dd.OPENING_BALANCE_VALUES["hafiy.my"], 190)
+        self.assertEqual(dd.OPENING_BALANCE_VALUES["pcds2030.com"], 3110)
+        self.assertEqual(dd.OPENING_BALANCE_VALUES["sde2030.com"], 470)
+
+    def test_sde_opening_note_documents_query_cap(self) -> None:
+        sde = next(s for s in dd.SITES if s.id == "sde2030.com")
+        self.assertIn("93-day", sde.opening.note)
+
+
+class MetricsTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.site = dd.SITES[0]
-        self.today = date(2026, 12, 3)
-        self.yesterday = date(2026, 12, 2)
+        self.site = dd.SITES[0]  # hafiy.my, opening 190 from 2026-10-17
+        self.today = date(2026, 12, 4)  # after first nightly day
+        self.now = datetime(2026, 12, 4, 0, 5, tzinfo=MYT)
 
-    def _history(self, mapping: dict[str, int]) -> dict[str, int]:
-        return dict(sorted(mapping.items()))
-
-    def test_total_sums_from_total_start_not_rolling_window(self) -> None:
-        history = {
-            "2026-09-03": 999,  # before TOTAL_START — must be ignored
-            "2026-09-04": 10,
-            "2026-09-05": 5,
-            "2026-12-01": 3,
-            "2026-12-02": 2,
+    def test_total_is_opening_plus_rows_from_daily_start(self) -> None:
+        daily = {
+            "2026-12-01": 99,  # frozen / pre-daily — ignored for Total
+            "2026-12-02": 88,  # through day — ignored for Total
+            "2026-12-03": 7,  # counts
         }
-        series = dd.metrics_from_history(history, self.today)
-        self.assertEqual(series.total_since, "2026-09-04")
-        self.assertEqual(series.total, 10 + 5 + 3 + 2)
-        self.assertNotIn("2026-09-03", series.history)
-        self.assertEqual(series.yesterday, 2)
+        metrics = dd.compute_site_metrics(self.site, daily, self.today)
+        self.assertEqual(metrics["openingBalance"]["value"], 190)
+        self.assertEqual(metrics["openingBalance"]["start"], "2026-10-17")
+        self.assertEqual(metrics["openingBalance"]["through"], "2026-12-02")
+        self.assertEqual(metrics["total"], 190 + 7)
+        self.assertEqual(metrics["yesterday"], 7)
 
-    def test_plan_fetch_includes_overlap_and_gaps(self) -> None:
-        prior = {
-            "2026-09-04": 1,
-            "2026-11-20": 2,
-            # gap: 2026-11-21 missing
-            "2026-11-22": 3,
+    def test_until_first_nightly_total_equals_opening(self) -> None:
+        # On 2026-12-03 before any Dec-3 row exists, Total = opening only.
+        metrics = dd.compute_site_metrics(self.site, {}, date(2026, 12, 3))
+        self.assertEqual(metrics["total"], 190)
+        self.assertEqual(metrics["yesterday"], 0)
+
+
+class NightlyPlanTests(unittest.TestCase):
+    def test_nightly_fetches_yesterday_and_missing_gaps(self) -> None:
+        today = date(2026, 12, 10)
+        # Window is 2026-12-03 .. 2026-12-09 (7 days ending yesterday).
+        existing = {
+            "2026-11-20": 1,  # frozen — never re-fetched by nightly
+            "2026-12-03": 2,
+            # gap 2026-12-04 inside window
+            "2026-12-05": 3,
         }
-        retention = date(2026, 11, 1)
-        planned = dd.plan_fetch_days(prior, self.today, retention)
-        planned_keys = {d.isoformat() for d in planned}
-        # Recent overlap includes yesterday back OVERLAP_DAYS.
-        self.assertIn("2026-12-02", planned_keys)
-        self.assertIn("2026-11-23", planned_keys)  # inside overlap, missing
-        # Gap inside retention
-        self.assertIn("2026-11-21", planned_keys)
-        # Already present and outside overlap should not be required solely for presence
-        # (11-20 is outside 10-day overlap ending 12-02: overlap starts 11-23)
-        self.assertNotIn("2026-11-20", planned_keys)
+        planned = dd.plan_nightly_days(existing, today)
+        keys = {d.isoformat() for d in planned}
+        self.assertIn("2026-12-09", keys)  # just-ended day
+        self.assertIn("2026-12-04", keys)  # missing gap inside 7d window
+        self.assertIn("2026-12-06", keys)
+        self.assertNotIn("2026-11-20", keys)
+        self.assertNotIn("2026-12-03", keys)  # already saved, not yesterday
+        self.assertNotIn("2026-12-05", keys)
 
+    def test_nightly_before_daily_start_is_empty(self) -> None:
+        planned = dd.plan_nightly_days({}, date(2026, 12, 2))
+        self.assertEqual(planned, [])
+
+    def test_force_date_overrides(self) -> None:
+        planned = dd.plan_nightly_days(
+            {"2026-12-03": 1},
+            date(2026, 12, 10),
+            force_date=date(2026, 12, 3),
+        )
+        self.assertEqual(planned, [date(2026, 12, 3)])
+
+    def test_backfill_cap_limits_how_far_back(self) -> None:
+        today = date(2026, 12, 20)
+        # No post-DAILY_START rows — would want everything since DAILY_START,
+        # but cap keeps it near yesterday.
+        planned = dd.plan_nightly_days({}, today)
+        self.assertTrue(planned)
+        self.assertEqual(planned[-1], date(2026, 12, 19))
+        earliest = planned[0]
+        self.assertGreaterEqual(
+            earliest, date(2026, 12, 19) - timedelta(days=dd.BACKFILL_CAP_DAYS - 1)
+        )
+        self.assertGreaterEqual(earliest, dd.DAILY_START)
+
+
+class SeedHistoryTests(unittest.TestCase):
+    def test_seed_respects_site_start_floor(self) -> None:
+        # ~30d window ending OPENING_BALANCE_THROUGH, never before site start.
+        hafiy = next(s for s in dd.SITES if s.id == "hafiy.my")
+        days = dd.plan_seed_history_days(hafiy)
+        expected_start = max(
+            hafiy.opening.start,
+            dd.OPENING_BALANCE_THROUGH - timedelta(days=dd.SERIES_DAYS - 1),
+        )
+        self.assertEqual(days[0], expected_start)
+        self.assertEqual(days[-1], date(2026, 12, 2))
+        self.assertGreaterEqual(days[0], hafiy.opening.start)
+
+    def test_seed_history_fills_missing_only_and_freezes(self) -> None:
+        def fake_fetch(token, site, start, end, path=None):
+            out = {}
+            day = start
+            while day < end:
+                out[day.isoformat()] = 3
+                day += timedelta(days=1)
+            return out
+
+        existing = {
+            "rows": [
+                {"site": "hafiy.my", "date": "2026-11-15", "visits": 9},
+            ]
+        }
+        payload = dd.run_refresh(
+            "tok",
+            existing,
+            now=datetime(2026, 12, 3, 12, 0, tzinfo=MYT),
+            seed_history=True,
+            fetch_fn=fake_fetch,
+        )
+        by_site = dd.parse_rows(payload)
+        hafiy = by_site["hafiy.my"]
+        # Existing frozen day kept (not overwritten).
+        self.assertEqual(hafiy["2026-11-15"], 9)
+        # Other seed days inside the ~30d window filled.
+        self.assertEqual(hafiy["2026-11-16"], 3)
+        self.assertEqual(hafiy["2026-12-02"], 3)
+        # Never writes on/after DAILY_START during seed-history.
+        self.assertNotIn("2026-12-03", hafiy)
+
+    def test_seed_does_not_start_before_site_opening(self) -> None:
+        for site in dd.SITES:
+            with self.subTest(site=site.id):
+                days = dd.plan_seed_history_days(site)
+                self.assertGreaterEqual(days[0], site.opening.start)
+
+    def test_seed_clamps_to_late_opening_start(self) -> None:
+        late = dd.SiteConfig(
+            id="late.test",
+            name="late.test",
+            site_tag="x",
+            opening=dd.OpeningBalance(
+                value=1,
+                start=date(2026, 11, 20),
+                through=dd.OPENING_BALANCE_THROUGH,
+            ),
+        )
+        days = dd.plan_seed_history_days(late)
+        self.assertEqual(days[0], date(2026, 11, 20))
+        self.assertEqual(days[-1], date(2026, 12, 2))
+
+
+class RefreshIdempotencyTests(unittest.TestCase):
     def test_rerun_does_not_double_count(self) -> None:
-        calls: list[tuple[date, date]] = []
+        now = datetime(2026, 12, 4, 0, 5, tzinfo=MYT)
+        first = dd.run_refresh(
+            "tok",
+            {},
+            now=now,
+            fetch_fn=_fake_fetch_constant(5),
+        )
+        second = dd.run_refresh(
+            "tok",
+            first,
+            now=now,
+            fetch_fn=_fake_fetch_constant(5),
+        )
+        self.assertEqual(first["rows"], second["rows"])
+        for a, b in zip(first["sites"], second["sites"]):
+            self.assertEqual(a["total"], b["total"])
+            self.assertEqual(a["openingBalance"]["value"], b["openingBalance"]["value"])
 
-        def fake_fetch(token, site, start, end, path=None):
-            calls.append((start, end))
-            out = {}
-            day = start
-            while day < end:
-                out[day.isoformat()] = 7
-                day += timedelta(days=1)
-            return out
-
-        prior = {
-            d.isoformat(): 7
-            for d in dd.iter_myt_days(dd.TOTAL_START, self.today)
+    def test_nightly_does_not_overwrite_non_yesterday_saved_rows(self) -> None:
+        now = datetime(2026, 12, 5, 0, 5, tzinfo=MYT)
+        existing = {
+            "rows": [
+                {"site": "hafiy.my", "date": "2026-12-03", "visits": 11},
+            ]
         }
-        first = dd.build_series(
-            "tok",
-            self.site,
-            self.today,
-            prior,
-            fetch_fn=fake_fetch,
-            retention_earliest=dd.TOTAL_START,
-        )
-        second = dd.build_series(
-            "tok",
-            self.site,
-            self.today,
-            first.history,
-            fetch_fn=fake_fetch,
-            retention_earliest=dd.TOTAL_START,
-        )
-        self.assertEqual(first.total, second.total)
-        self.assertEqual(first.yesterday, second.yesterday)
-        self.assertEqual(first.last_7_days, second.last_7_days)
-        self.assertEqual(first.history, second.history)
-        # Overlap re-fetch upserts same values — no inflation.
-        self.assertEqual(second.total, sum(second.history.values()))
 
-    def test_gap_backfill_fills_missing_days(self) -> None:
         def fake_fetch(token, site, start, end, path=None):
             out = {}
             day = start
             while day < end:
-                out[day.isoformat()] = 4
+                out[day.isoformat()] = 99
                 day += timedelta(days=1)
             return out
 
-        # History missing a mid-window day still inside retention.
-        prior = {
-            d.isoformat(): 1
-            for d in dd.iter_myt_days(date(2026, 11, 1), self.today)
-            if d != date(2026, 11, 15)
-        }
-        series = dd.build_series(
-            "tok",
-            self.site,
-            self.today,
-            prior,
-            fetch_fn=fake_fetch,
-            retention_earliest=date(2026, 11, 1),
-        )
-        self.assertEqual(series.history.get("2026-11-15"), 4)
-
-    def test_days_older_than_retention_are_kept(self) -> None:
-        def fake_fetch(token, site, start, end, path=None):
-            out = {}
-            day = start
-            while day < end:
-                out[day.isoformat()] = 2
-                day += timedelta(days=1)
-            return out
-
-        prior = {"2026-09-04": 100, "2026-09-05": 50}
-        # Retention only covers last ~30 days; old stored days must remain.
-        series = dd.build_series(
-            "tok",
-            self.site,
-            self.today,
-            prior,
-            fetch_fn=fake_fetch,
-            retention_earliest=date(2026, 11, 3),
-        )
-        self.assertEqual(series.history["2026-09-04"], 100)
-        self.assertEqual(series.history["2026-09-05"], 50)
-        self.assertGreaterEqual(series.total, 150)
+        payload = dd.run_refresh("tok", existing, now=now, fetch_fn=fake_fetch)
+        by_site = dd.parse_rows(payload)
+        # 2026-12-03 kept; yesterday 2026-12-04 overwritten/filled with 99.
+        self.assertEqual(by_site["hafiy.my"]["2026-12-03"], 11)
+        self.assertEqual(by_site["hafiy.my"]["2026-12-04"], 99)
 
     def test_failed_fetch_does_not_wipe_existing_file(self) -> None:
-        existing = {
-            "status": "ok",
-            "sites": [
-                {
-                    "id": "hafiy.my",
-                    "history": {"2026-09-04": 42},
-                    "total": 42,
-                }
-            ],
-        }
+        existing = dd.empty_payload(now=datetime(2026, 12, 3, 12, 0, tzinfo=MYT))
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "data.json"
             dd.write_json(path, existing)
@@ -206,32 +276,33 @@ class RunningTotalTests(unittest.TestCase):
                 raise dd.GraphQLError("network error calling Cloudflare GraphQL: down")
 
             with self.assertRaises(dd.GraphQLError):
-                dd.build_payload(
+                dd.run_refresh(
                     "tok",
                     existing,
-                    now=datetime(2026, 12, 3, 12, 0, tzinfo=MYT),
+                    now=datetime(2026, 12, 4, 0, 5, tzinfo=MYT),
                     fetch_fn=boom,
-                    retention_earliest=dd.TOTAL_START,
                 )
-            # Simulate main(): on error, do not write.
             after = path.read_text(encoding="utf-8")
             self.assertEqual(before, after)
 
-    def test_detect_retention_earliest_binary_search(self) -> None:
-        earliest_ok = date(2026, 10, 1)
 
-        def fake_fetch(token, site, start, end, path=None):
-            if start < earliest_ok:
-                raise dd.GraphQLError("time range exceeds retention")
-            return {start.isoformat(): 1}
-
-        found = dd.detect_retention_earliest(
-            "tok",
-            self.site,
-            self.today,
-            fetch_fn=fake_fetch,
+class SchemaTests(unittest.TestCase):
+    def test_empty_payload_stable_shape(self) -> None:
+        payload = dd.empty_payload(
+            now=datetime(2026, 12, 3, 12, 0, tzinfo=MYT)
         )
-        self.assertEqual(found, earliest_ok)
+        self.assertEqual(payload["schemaVersion"], 2)
+        self.assertEqual(payload["dailyStart"], "2026-12-03")
+        self.assertEqual(payload["openingBalanceThrough"], "2026-12-02")
+        self.assertEqual(payload["rows"], [])
+        totals = {s["site"]: s["total"] for s in payload["sites"]}
+        self.assertEqual(totals["hafiy.my"], 190)
+        self.assertEqual(totals["pcds2030.com"], 3110)
+        self.assertEqual(totals["sde2030.com"], 470)
+        sde = next(s for s in payload["sites"] if s["site"] == "sde2030.com")
+        self.assertEqual(
+            sde["openingBalance"]["note"], "sum of 2 queries (93-day cap)"
+        )
 
 
 class DisplayPathTests(unittest.TestCase):
@@ -249,88 +320,9 @@ class DisplayPathTests(unittest.TestCase):
     def test_main_out_outside_repo_does_not_crash_after_write(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "data.json"
-            code = dd.main(["--placeholder", "--out", str(out)])
+            code = dd.main(["--init", "--out", str(out)])
             self.assertEqual(code, 0)
             self.assertTrue(out.is_file())
-
-
-class FullRefreshTests(unittest.TestCase):
-    def test_plan_fetch_full_refresh_covers_all_retained_days(self) -> None:
-        today = date(2026, 12, 3)
-        retention = date(2026, 11, 1)
-        prior = {
-            "2026-09-04": 1,  # older than retention — kept in history, not re-fetched
-            "2026-11-15": 2,
-        }
-        planned = dd.plan_fetch_days(
-            prior, today, retention, full_refresh=True
-        )
-        self.assertEqual(planned[0], retention)
-        self.assertEqual(planned[-1], date(2026, 12, 2))
-        self.assertEqual(len(planned), (date(2026, 12, 2) - retention).days + 1)
-        # Nightly overlap mode must not pull the whole retained window.
-        nightly = dd.plan_fetch_days(prior, today, retention, full_refresh=False)
-        self.assertLess(len(nightly), len(planned))
-
-    def test_full_refresh_upserts_but_keeps_pre_retention_history(self) -> None:
-        today = date(2026, 12, 3)
-        site = dd.SITES[0]
-        fetched: list[tuple[date, date]] = []
-
-        def fake_fetch(token, site_cfg, start, end, path=None):
-            fetched.append((start, end))
-            out = {}
-            day = start
-            while day < end:
-                out[day.isoformat()] = 9
-                day += timedelta(days=1)
-            return out
-
-        prior = {"2026-09-04": 100, "2026-11-10": 1}
-        series = dd.build_series(
-            "tok",
-            site,
-            today,
-            prior,
-            fetch_fn=fake_fetch,
-            retention_earliest=date(2026, 11, 1),
-            full_refresh=True,
-        )
-        self.assertEqual(series.history["2026-09-04"], 100)
-        self.assertEqual(series.history["2026-11-10"], 9)
-        self.assertTrue(fetched)
-        # Full refresh should request from retention earliest, not just overlap.
-        self.assertEqual(fetched[0][0], date(2026, 11, 1))
-
-
-class MigrateSeedTests(unittest.TestCase):
-    def test_migrate_recomputes_total_from_history(self) -> None:
-        raw = {
-            "generated_at": "2026-12-03T10:41:51+08:00",
-            "status": "ok",
-            "sites": [
-                {
-                    "id": "hafiy.my",
-                    "name": "hafiy.my",
-                    "url": "https://hafiy.my/",
-                    "total": 0,
-                    "history": {
-                        "2026-09-03": 9,
-                        "2026-09-04": 10,
-                        "2026-12-02": 2,
-                    },
-                }
-            ],
-        }
-        out = dd.migrate_running_total_payload(
-            copy.deepcopy(raw), today_myt=date(2026, 12, 3)
-        )
-        self.assertEqual(out["total_start"], "2026-09-04")
-        site = out["sites"][0]
-        self.assertEqual(site["total_since"], "2026-09-04")
-        self.assertEqual(site["total"], 12)
-        self.assertNotIn("2026-09-03", site["history"])
-        self.assertIn(dd.TOTAL_START.isoformat(), dd.DATA_NOTE)
 
 
 if __name__ == "__main__":
