@@ -74,7 +74,7 @@ These links demonstrate public, Sarawak-aware digital exploration without turnin
 
 ### Site visits dashboard
 
-`/dashboard/` is a minimal public visits page for selected sites (proof of concept: `hafiy.my`, `pcds2030.com`, `sde2030.com`). No site header; title, one “Last updated” line from `data.json`, cards with linked names and counts. It reads committed `dashboard/data.json` in the browser — no API tokens in the page — and is refreshed nightly from Cloudflare Web Analytics. It is not a general analytics product, CMS, or homepage feature; keep the site list short and the numbers honest (approximate, bots/Linux excluded; totals-since and filter detail live in `docs/design.md`, not on the page).
+`/dashboard/` is a minimal public visits page for selected sites (proof of concept: `hafiy.my`, `pcds2030.com`, `sde2030.com`). No site header; title, one “Last updated” line from `data.json`, cards with linked names and counts. It reads committed `dashboard/data.json` in the browser — no API tokens in the page — and is refreshed nightly from Cloudflare Web Analytics. Counts are **approximate unique visits** (Cloudflare Web Analytics / RUM), with **bots and Linux user-agents excluded**. The **Total** column is **not** an all-time count: it is the sum over a rolling `HISTORY_LOOKBACK_DAYS=90` window of MYT calendar days (in the 3 Dec 2026 seed that window runs since **4 Sep 2026**). Further filter and sampling-drift detail lives in `docs/design.md`. It is not a general analytics product, CMS, or homepage feature; keep the site list short.
 
 ### Custom 404
 
