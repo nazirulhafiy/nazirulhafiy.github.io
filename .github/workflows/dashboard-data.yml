@@ -14,13 +14,21 @@ on:
         options:
           - refresh
           - check-ai-sarawak
+  # Temporary gate: push to this feature branch runs the read-only RUM probe.
+  push:
+    branches:
+      - cursor/dash-ai-sarawak-7807
 
 permissions:
   contents: write
 
 jobs:
   refresh:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'refresh' || inputs.mode == '' }}
+    if: >-
+      ${{
+        (github.event_name == 'schedule') ||
+        (github.event_name == 'workflow_dispatch' && (inputs.mode == 'refresh' || inputs.mode == ''))
+      }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -49,7 +57,11 @@ jobs:
           git push
 
   check-ai-sarawak:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'check-ai-sarawak' }}
+    if: >-
+      ${{
+        (github.event_name == 'push' && github.ref == 'refs/heads/cursor/dash-ai-sarawak-7807') ||
+        (github.event_name == 'workflow_dispatch' && inputs.mode == 'check-ai-sarawak')
+      }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -164,7 +176,14 @@ jobs:
               sys.exit(1)
 
           try:
-              groups = payload["data"]["viewer"]["accounts"][0]["d20261202"]
+              accounts = payload["data"]["viewer"]["accounts"]
+              if not accounts:
+                  print(
+                      "RESULT=cannot-read: empty accounts — token lacks access to "
+                      f"account {ACCOUNT} (Account Analytics Read / Web Analytics)"
+                  )
+                  sys.exit(1)
+              groups = accounts[0]["d20261202"]
               visits = int((groups[0]["sum"]["visits"] if groups else 0) or 0)
           except Exception as exc:  # noqa: BLE001
               print(f"RESULT=cannot-read: unexpected response shape: {type(exc).__name__}")
