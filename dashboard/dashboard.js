@@ -141,9 +141,9 @@
   function card(site) {
     var since =
       site.total_since != null
-        ? '<span class="dashboard-total-since">since ' +
+        ? '<span class="dashboard-total-since">since <span class="dashboard-total-since-date">' +
           escapeHtml(site.total_since) +
-          "</span>"
+          "</span></span>"
         : "";
     var note = site.note
       ? '<p class="dashboard-card-note">' + escapeHtml(site.note) + "</p>"
