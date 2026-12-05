@@ -1,0 +1,4 @@
+# GitHub Pages (legacy Jekyll) publishes the repo root. Keep Worker source private
+# to the repository — do not serve /workers/ on hafiy.my.
+exclude:
+  - workers

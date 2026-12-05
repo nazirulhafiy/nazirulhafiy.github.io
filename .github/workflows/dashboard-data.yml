@@ -1,4 +1,6 @@
 # Nightly Cloudflare Web Analytics → dashboard/data.json (06:00 MYT = 22:00 UTC).
+# Cloudflare Worker hafiy-dashboard-cron is the primary daily trigger; the GitHub
+# schedule below is kept as a secondary (this repo has never had a schedule run).
 name: dashboard data
 
 on:
