@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-06T06:00:49+08:00",
+  "generatedAt": "2026-12-06T10:55:35+08:00",
   "dailyStart": "2026-12-03",
   "openingBalanceThrough": "2026-12-02",
   "accountTag": "99c162f57189ba66f8baedb6c9d9a2ed",
@@ -33,10 +33,10 @@
         "start": "2026-09-03",
         "through": "2026-12-02"
       },
-      "total": 3332,
-      "yesterday": 20,
-      "last7": 247,
-      "last30": 1275
+      "total": 3324,
+      "yesterday": 12,
+      "last7": 239,
+      "last30": 1267
     },
     {
       "site": "sde2030.com",
@@ -61,10 +61,10 @@
         "start": "2026-10-19",
         "through": "2026-12-02"
       },
-      "total": 778,
-      "yesterday": 0,
-      "last7": 38,
-      "last30": 157
+      "total": 782,
+      "yesterday": 4,
+      "last7": 42,
+      "last30": 161
     }
   ],
   "rows": [
@@ -231,7 +231,7 @@
     {
       "site": "ai.sarawak.news",
       "date": "2026-12-05",
-      "visits": 0
+      "visits": 4
     },
     {
       "site": "hafiy.my",
@@ -561,7 +561,7 @@
     {
       "site": "pcds2030.com",
       "date": "2026-12-05",
-      "visits": 20
+      "visits": 12
     },
     {
       "site": "sde2030.com",
