@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-07T06:00:52+08:00",
+  "generatedAt": "2026-12-07T10:58:07+08:00",
   "dailyStart": "2026-12-03",
   "openingBalanceThrough": "2026-12-02",
   "accountTag": "99c162f57189ba66f8baedb6c9d9a2ed",
@@ -47,10 +47,10 @@
         "start": "2026-08-20",
         "through": "2026-12-02"
       },
-      "total": 428,
-      "yesterday": 0,
-      "last7": 24,
-      "last30": 295
+      "total": 430,
+      "yesterday": 2,
+      "last7": 26,
+      "last30": 297
     },
     {
       "site": "ai.sarawak.news",
@@ -746,7 +746,7 @@
     {
       "site": "sde2030.com",
       "date": "2026-12-06",
-      "visits": 0
+      "visits": 2
     }
   ]
 }
