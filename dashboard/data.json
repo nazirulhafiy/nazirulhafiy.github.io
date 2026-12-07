@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-07T10:58:07+08:00",
+  "generatedAt": "2026-12-08T06:00:46+08:00",
   "dailyStart": "2026-12-03",
   "openingBalanceThrough": "2026-12-02",
   "accountTag": "99c162f57189ba66f8baedb6c9d9a2ed",
@@ -20,9 +20,9 @@
         "through": "2026-12-02"
       },
       "total": 201,
-      "yesterday": 2,
-      "last7": 17,
-      "last30": 177
+      "yesterday": 0,
+      "last7": 10,
+      "last30": 117
     },
     {
       "site": "pcds2030.com",
@@ -34,9 +34,9 @@
         "through": "2026-12-02"
       },
       "total": 3344,
-      "yesterday": 20,
-      "last7": 241,
-      "last30": 1287
+      "yesterday": 0,
+      "last7": 196,
+      "last30": 1277
     },
     {
       "site": "sde2030.com",
@@ -48,9 +48,9 @@
         "through": "2026-12-02"
       },
       "total": 430,
-      "yesterday": 2,
-      "last7": 26,
-      "last30": 297
+      "yesterday": 0,
+      "last7": 15,
+      "last30": 287
     },
     {
       "site": "ai.sarawak.news",
@@ -61,10 +61,10 @@
         "start": "2026-10-19",
         "through": "2026-12-02"
       },
-      "total": 787,
-      "yesterday": 5,
-      "last7": 44,
-      "last30": 166
+      "total": 789,
+      "yesterday": 2,
+      "last7": 30,
+      "last30": 168
     }
   ],
   "rows": [
@@ -239,6 +239,11 @@
       "visits": 5
     },
     {
+      "site": "ai.sarawak.news",
+      "date": "2026-12-07",
+      "visits": 2
+    },
+    {
       "site": "hafiy.my",
       "date": "2026-11-03",
       "visits": 0
@@ -407,6 +412,11 @@
       "site": "hafiy.my",
       "date": "2026-12-06",
       "visits": 2
+    },
+    {
+      "site": "hafiy.my",
+      "date": "2026-12-07",
+      "visits": 0
     },
     {
       "site": "pcds2030.com",
@@ -579,6 +589,11 @@
       "visits": 20
     },
     {
+      "site": "pcds2030.com",
+      "date": "2026-12-07",
+      "visits": 0
+    },
+    {
       "site": "sde2030.com",
       "date": "2026-11-03",
       "visits": 0
@@ -747,6 +762,11 @@
       "site": "sde2030.com",
       "date": "2026-12-06",
       "visits": 2
+    },
+    {
+      "site": "sde2030.com",
+      "date": "2026-12-07",
+      "visits": 0
     }
   ]
 }
