@@ -8,7 +8,7 @@
     "bot": 0,
     "userAgentOS_neq": "Linux"
   },
-  "note": "Approximate unique visits (Cloudflare Web Analytics / RUM); bots and Linux user-agents excluded. MYT calendar days. Total = openingBalance (site start through 2026-12-02) + sum of rows on/after 2026-12-03. Rows only grow; pre-2026-12-03 rows are frozen after --seed-history.",
+  "note": "Approximate unique visits and page views (Cloudflare Web Analytics / RUM); bots and Linux user-agents excluded. MYT calendar days. Total visits = openingBalance (site start through 2026-12-02) + sum of row visits on/after 2026-12-03. Total views = views.openingBalance + sum of row views on/after 2026-12-03. Rows only grow; pre-2026-12-03 rows are frozen after --seed-history. Additive views fields keep schemaVersion 2.",
   "sites": [
     {
       "site": "hafiy.my",
@@ -22,7 +22,18 @@
       "total": 208,
       "yesterday": 2,
       "last7": 15,
-      "last30": 114
+      "last30": 114,
+      "views": {
+        "openingBalance": {
+          "value": 210,
+          "start": "2026-10-17",
+          "through": "2026-12-02"
+        },
+        "total": 232,
+        "yesterday": 9,
+        "last7": 22,
+        "last30": 132
+      }
     },
     {
       "site": "pcds2030.com",
@@ -36,7 +47,18 @@
       "total": 3419,
       "yesterday": 10,
       "last7": 193,
-      "last30": 1282
+      "last30": 1282,
+      "views": {
+        "openingBalance": {
+          "value": 4580,
+          "start": "2026-09-03",
+          "through": "2026-12-02"
+        },
+        "total": 4856,
+        "yesterday": 37,
+        "last7": 276,
+        "last30": 2106
+      }
     },
     {
       "site": "sde2030.com",
@@ -50,7 +72,18 @@
       "total": 435,
       "yesterday": 0,
       "last7": 15,
-      "last30": 292
+      "last30": 292,
+      "views": {
+        "openingBalance": {
+          "value": 470,
+          "start": "2026-08-20",
+          "through": "2026-12-02"
+        },
+        "total": 494,
+        "yesterday": 7,
+        "last7": 24,
+        "last30": 324
+      }
     },
     {
       "site": "ai.sarawak.news",
@@ -64,749 +97,908 @@
       "total": 796,
       "yesterday": 0,
       "last7": 24,
-      "last30": 175
+      "last30": 175,
+      "views": {
+        "openingBalance": {
+          "value": 820,
+          "start": "2026-09-26",
+          "through": "2026-12-02"
+        },
+        "total": 846,
+        "yesterday": 2,
+        "last7": 26,
+        "last30": 226
+      }
     }
   ],
   "rows": [
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-03",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-04",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-05",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-06",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-07",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-08",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-09",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-10",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-11",
-      "visits": 10
+      "visits": 10,
+      "views": 10
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-12",
-      "visits": 20
+      "visits": 20,
+      "views": 20
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-13",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-14",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-15",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-16",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-17",
-      "visits": 10
+      "visits": 10,
+      "views": 10
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-18",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-19",
-      "visits": 10
+      "visits": 10,
+      "views": 10
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-20",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-21",
-      "visits": 30
+      "visits": 30,
+      "views": 30
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-22",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-23",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-24",
-      "visits": 30
+      "visits": 30,
+      "views": 30
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-25",
-      "visits": 0
+      "visits": 0,
+      "views": 10
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-26",
-      "visits": 2
+      "visits": 2,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-27",
-      "visits": 1
+      "visits": 1,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-28",
-      "visits": 6
+      "visits": 6,
+      "views": 30
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-29",
-      "visits": 3
+      "visits": 3,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-11-30",
-      "visits": 16
+      "visits": 16,
+      "views": 50
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-12-01",
-      "visits": 8
+      "visits": 8,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-12-02",
-      "visits": 5
+      "visits": 5,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-12-03",
-      "visits": 4
+      "visits": 4,
+      "views": 4
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-12-04",
-      "visits": 2
+      "visits": 2,
+      "views": 2
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-12-05",
-      "visits": 4
+      "visits": 4,
+      "views": 4
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-12-06",
-      "visits": 5
+      "visits": 5,
+      "views": 5
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-12-07",
-      "visits": 2
+      "visits": 2,
+      "views": 2
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-12-08",
-      "visits": 7
+      "visits": 7,
+      "views": 7
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-12-09",
-      "visits": 0
+      "visits": 0,
+      "views": 2
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-03",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-04",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-05",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-06",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-07",
-      "visits": 60
+      "visits": 60,
+      "views": 60
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-08",
-      "visits": 10
+      "visits": 10,
+      "views": 10
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-09",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-10",
-      "visits": 10
+      "visits": 10,
+      "views": 10
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-11",
-      "visits": 10
+      "visits": 10,
+      "views": 10
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-12",
-      "visits": 20
+      "visits": 20,
+      "views": 20
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-13",
-      "visits": 10
+      "visits": 10,
+      "views": 10
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-14",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-15",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-16",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-17",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-18",
-      "visits": 0
+      "visits": 0,
+      "views": 10
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-19",
-      "visits": 20
+      "visits": 20,
+      "views": 20
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-20",
-      "visits": 20
+      "visits": 20,
+      "views": 20
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-21",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-22",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-23",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-24",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-25",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-26",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-27",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-28",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-29",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-11-30",
-      "visits": 7
+      "visits": 7,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-12-01",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-12-02",
-      "visits": 2
+      "visits": 2,
+      "views": 10
     },
     {
       "site": "hafiy.my",
       "date": "2026-12-03",
-      "visits": 4
+      "visits": 4,
+      "views": 4
     },
     {
       "site": "hafiy.my",
       "date": "2026-12-04",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-12-05",
-      "visits": 2
+      "visits": 2,
+      "views": 2
     },
     {
       "site": "hafiy.my",
       "date": "2026-12-06",
-      "visits": 2
+      "visits": 2,
+      "views": 2
     },
     {
       "site": "hafiy.my",
       "date": "2026-12-07",
-      "visits": 2
+      "visits": 2,
+      "views": 2
     },
     {
       "site": "hafiy.my",
       "date": "2026-12-08",
-      "visits": 3
+      "visits": 3,
+      "views": 3
     },
     {
       "site": "hafiy.my",
       "date": "2026-12-09",
-      "visits": 2
+      "visits": 2,
+      "views": 9
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-03",
-      "visits": 50
+      "visits": 50,
+      "views": 50
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-04",
-      "visits": 60
+      "visits": 60,
+      "views": 60
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-05",
-      "visits": 40
+      "visits": 40,
+      "views": 70
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-06",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-07",
-      "visits": 10
+      "visits": 10,
+      "views": 10
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-08",
-      "visits": 10
+      "visits": 10,
+      "views": 40
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-09",
-      "visits": 60
+      "visits": 60,
+      "views": 60
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-10",
-      "visits": 50
+      "visits": 50,
+      "views": 170
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-11",
-      "visits": 40
+      "visits": 40,
+      "views": 70
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-12",
-      "visits": 0
+      "visits": 0,
+      "views": 40
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-13",
-      "visits": 140
+      "visits": 140,
+      "views": 160
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-14",
-      "visits": 90
+      "visits": 90,
+      "views": 100
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-15",
-      "visits": 50
+      "visits": 50,
+      "views": 80
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-16",
-      "visits": 90
+      "visits": 90,
+      "views": 100
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-17",
-      "visits": 60
+      "visits": 60,
+      "views": 90
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-18",
-      "visits": 70
+      "visits": 70,
+      "views": 120
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-19",
-      "visits": 20
+      "visits": 20,
+      "views": 120
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-20",
-      "visits": 30
+      "visits": 30,
+      "views": 30
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-21",
-      "visits": 10
+      "visits": 10,
+      "views": 30
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-22",
-      "visits": 20
+      "visits": 20,
+      "views": 50
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-23",
-      "visits": 40
+      "visits": 40,
+      "views": 50
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-24",
-      "visits": 60
+      "visits": 60,
+      "views": 100
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-25",
-      "visits": 100
+      "visits": 100,
+      "views": 170
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-26",
-      "visits": 24
+      "visits": 24,
+      "views": 70
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-27",
-      "visits": 28
+      "visits": 28,
+      "views": 30
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-28",
-      "visits": 26
+      "visits": 26,
+      "views": 70
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-29",
-      "visits": 18
+      "visits": 18,
+      "views": 20
     },
     {
       "site": "pcds2030.com",
       "date": "2026-11-30",
-      "visits": 45
+      "visits": 45,
+      "views": 60
     },
     {
       "site": "pcds2030.com",
       "date": "2026-12-01",
-      "visits": 39
+      "visits": 39,
+      "views": 70
     },
     {
       "site": "pcds2030.com",
       "date": "2026-12-02",
-      "visits": 39
+      "visits": 39,
+      "views": 30
     },
     {
       "site": "pcds2030.com",
       "date": "2026-12-03",
-      "visits": 51
+      "visits": 51,
+      "views": 56
     },
     {
       "site": "pcds2030.com",
       "date": "2026-12-04",
-      "visits": 35
+      "visits": 35,
+      "views": 36
     },
     {
       "site": "pcds2030.com",
       "date": "2026-12-05",
-      "visits": 12
+      "visits": 12,
+      "views": 12
     },
     {
       "site": "pcds2030.com",
       "date": "2026-12-06",
-      "visits": 20
+      "visits": 20,
+      "views": 54
     },
     {
       "site": "pcds2030.com",
       "date": "2026-12-07",
-      "visits": 32
+      "visits": 32,
+      "views": 35
     },
     {
       "site": "pcds2030.com",
       "date": "2026-12-08",
-      "visits": 33
+      "visits": 33,
+      "views": 46
     },
     {
       "site": "pcds2030.com",
       "date": "2026-12-09",
-      "visits": 10
+      "visits": 10,
+      "views": 37
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-03",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-04",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-05",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-06",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-07",
-      "visits": 10
+      "visits": 10,
+      "views": 10
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-08",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-09",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-10",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-11",
-      "visits": 10
+      "visits": 10,
+      "views": 10
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-12",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-13",
-      "visits": 100
+      "visits": 100,
+      "views": 100
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-14",
-      "visits": 50
+      "visits": 50,
+      "views": 50
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-15",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-16",
-      "visits": 20
+      "visits": 20,
+      "views": 20
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-17",
-      "visits": 10
+      "visits": 10,
+      "views": 10
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-18",
-      "visits": 10
+      "visits": 10,
+      "views": 10
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-19",
-      "visits": 10
+      "visits": 10,
+      "views": 10
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-20",
-      "visits": 10
+      "visits": 10,
+      "views": 10
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-21",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-22",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-23",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-24",
-      "visits": 20
+      "visits": 20,
+      "views": 20
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-25",
-      "visits": 10
+      "visits": 10,
+      "views": 10
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-26",
-      "visits": 4
+      "visits": 4,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-27",
-      "visits": 2
+      "visits": 2,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-28",
-      "visits": 1
+      "visits": 1,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-29",
-      "visits": 4
+      "visits": 4,
+      "views": 10
     },
     {
       "site": "sde2030.com",
       "date": "2026-11-30",
-      "visits": 11
+      "visits": 11,
+      "views": 30
     },
     {
       "site": "sde2030.com",
       "date": "2026-12-01",
-      "visits": 1
+      "visits": 1,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-12-02",
-      "visits": 4
+      "visits": 4,
+      "views": 10
     },
     {
       "site": "sde2030.com",
       "date": "2026-12-03",
-      "visits": 5
+      "visits": 5,
+      "views": 5
     },
     {
       "site": "sde2030.com",
       "date": "2026-12-04",
-      "visits": 1
+      "visits": 1,
+      "views": 1
     },
     {
       "site": "sde2030.com",
       "date": "2026-12-05",
-      "visits": 2
+      "visits": 2,
+      "views": 4
     },
     {
       "site": "sde2030.com",
       "date": "2026-12-06",
-      "visits": 2
+      "visits": 2,
+      "views": 2
     },
     {
       "site": "sde2030.com",
       "date": "2026-12-07",
-      "visits": 0
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-12-08",
-      "visits": 5
+      "visits": 5,
+      "views": 5
     },
     {
       "site": "sde2030.com",
       "date": "2026-12-09",
-      "visits": 0
+      "visits": 0,
+      "views": 7
     }
   ]
 }

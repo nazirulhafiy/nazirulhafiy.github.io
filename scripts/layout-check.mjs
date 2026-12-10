@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process'
 import { chromium, webkit } from '@playwright/test'
 
 const VIEWPORTS = [
+  { name: '320x568', width: 320, height: 568 },
   { name: '375x667', width: 375, height: 667 },
   { name: '390x844', width: 390, height: 844 },
   { name: '390x680', width: 390, height: 680 },
@@ -113,6 +114,9 @@ function describeFailures(failures) {
     }
     if (failure.kind === 'dashboard-note') {
       return `  dashboard note: ${failure.detail}`
+    }
+    if (failure.kind === 'dashboard-metric-overflow') {
+      return `  dashboard metric overflow: ${failure.detail}`
     }
     return `  ${JSON.stringify(failure)}`
   })
@@ -386,6 +390,115 @@ async function assertDashboardTrends(page, viewportWidth) {
   )
 }
 
+/**
+ * Inject 4-digit Visits/Views numbers into the borderless stats table and
+ * assert no card overflow, cell clipping, sideways scroll, or column overlap.
+ * Runs at every viewport (1280 / 375 / 320 / 390).
+ */
+async function assertDashboardLongMetrics(page, viewportWidth) {
+  return page.evaluate(({ tolerance, viewportWidth: width }) => {
+    const cards = [...document.querySelectorAll('.dashboard-card')]
+    const failures = []
+    const docScroll = document.documentElement.scrollWidth - document.documentElement.clientWidth
+    if (docScroll > tolerance) {
+      failures.push({
+        kind: 'dashboard-metric-overflow',
+        detail: `viewport ${width}: document sideways scroll ${docScroll.toFixed(1)}px before inject`,
+      })
+    }
+    for (const card of cards) {
+      const table = card.querySelector('table.dashboard-stats')
+      if (!table) {
+        failures.push({
+          kind: 'dashboard-metric-overflow',
+          detail: `viewport ${width}: missing .dashboard-stats table`,
+        })
+        continue
+      }
+      const rows = [...table.querySelectorAll('tbody tr')]
+      if (rows.length !== 4) {
+        failures.push({
+          kind: 'dashboard-metric-overflow',
+          detail: `viewport ${width}: expected 4 body rows, found ${rows.length}`,
+        })
+        continue
+      }
+      for (const row of rows) {
+        const cells = [...row.querySelectorAll('td.dashboard-stat-num')]
+        if (cells.length !== 2) {
+          failures.push({
+            kind: 'dashboard-metric-overflow',
+            detail: `viewport ${width}: expected 2 number cells per row`,
+          })
+          continue
+        }
+        cells[0].textContent = '3,419'
+        cells[1].textContent = '4,856'
+      }
+      const cardRect = card.getBoundingClientRect()
+      const tableRect = table.getBoundingClientRect()
+      if (tableRect.right > cardRect.right + tolerance) {
+        failures.push({
+          kind: 'dashboard-metric-overflow',
+          detail: `viewport ${width}: table right ${tableRect.right.toFixed(1)} past card ${cardRect.right.toFixed(1)}`,
+        })
+      }
+      if (table.scrollWidth > table.clientWidth + tolerance) {
+        failures.push({
+          kind: 'dashboard-metric-overflow',
+          detail: `viewport ${width}: table sideways scroll ${table.scrollWidth - table.clientWidth}px`,
+        })
+      }
+      const numCells = [...table.querySelectorAll('td.dashboard-stat-num')]
+      for (let i = 0; i < numCells.length; i += 1) {
+        const el = numCells[i]
+        if (el.scrollWidth > el.clientWidth + tolerance) {
+          failures.push({
+            kind: 'dashboard-metric-overflow',
+            detail: `viewport ${width}: number cell ${i} clipped (${el.scrollWidth}>${el.clientWidth})`,
+          })
+        }
+        const rect = el.getBoundingClientRect()
+        if (rect.right > cardRect.right + tolerance) {
+          failures.push({
+            kind: 'dashboard-metric-overflow',
+            detail: `viewport ${width}: number cell ${i} past card edge`,
+          })
+        }
+      }
+      // Period + two number columns must not overlap each other.
+      for (const row of rows) {
+        const cells = [
+          row.querySelector('th[scope="row"]'),
+          ...row.querySelectorAll('td.dashboard-stat-num'),
+        ].filter(Boolean)
+        for (let i = 0; i < cells.length; i += 1) {
+          for (let j = i + 1; j < cells.length; j += 1) {
+            const a = cells[i].getBoundingClientRect()
+            const b = cells[j].getBoundingClientRect()
+            const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left)
+            const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
+            if (overlapX > tolerance && overlapY > tolerance) {
+              failures.push({
+                kind: 'dashboard-metric-overflow',
+                detail: `viewport ${width}: row cells ${i}/${j} overlap (${overlapX.toFixed(1)}×${overlapY.toFixed(1)})`,
+              })
+            }
+          }
+        }
+      }
+    }
+    const afterScroll = document.documentElement.scrollWidth - document.documentElement.clientWidth
+    if (afterScroll > tolerance) {
+      failures.push({
+        kind: 'dashboard-metric-overflow',
+        detail: `viewport ${width}: document sideways scroll ${afterScroll.toFixed(1)}px after inject`,
+      })
+    }
+    return failures
+  }, { tolerance: TOLERANCE_PX, viewportWidth })
+}
+
 async function runBrowser(name, port) {
   const started = Date.now()
   const browser = await browserTypes[name].launch()
@@ -408,6 +521,9 @@ async function runBrowser(name, port) {
               if (boxes < 1) found.push({ kind: 'missing-markers' })
               if (pageDef.name === 'dashboard') {
                 found.push(...(await assertDashboardTrends(page, viewport.width)))
+                found.push(
+                  ...(await assertDashboardLongMetrics(page, viewport.width)),
+                )
               }
               if (found.length > 0) {
                 failures.push({

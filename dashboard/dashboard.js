@@ -134,16 +134,49 @@
     );
   }
 
-  function metric(label, value) {
+  function statsRow(label, visits, views) {
     return (
-      '<div class="dashboard-metric">' +
-      "<dt>" +
-      label +
-      "</dt>" +
-      "<dd>" +
-      formatNumber(value) +
-      "</dd>" +
-      "</div>"
+      "<tr>" +
+      '<th scope="row">' +
+      escapeHtml(label) +
+      "</th>" +
+      '<td class="dashboard-stat-num">' +
+      formatNumber(visits) +
+      "</td>" +
+      '<td class="dashboard-stat-num">' +
+      formatNumber(views) +
+      "</td>" +
+      "</tr>"
+    );
+  }
+
+  function statsTable(site) {
+    var last7 =
+      site.last7 !== undefined ? site.last7 : site.last_7_days;
+    var last30 =
+      site.last30 !== undefined ? site.last30 : site.last_30_days;
+    var views = viewsBlock(site);
+    return (
+      '<table class="dashboard-stats">' +
+      "<colgroup>" +
+      '<col class="dashboard-stats-period">' +
+      '<col class="dashboard-stats-num">' +
+      '<col class="dashboard-stats-num">' +
+      "</colgroup>" +
+      "<thead>" +
+      "<tr>" +
+      '<th scope="col"><span class="visually-hidden">Period</span></th>' +
+      '<th scope="col">Visits</th>' +
+      '<th scope="col">Views</th>' +
+      "</tr>" +
+      "</thead>" +
+      "<tbody>" +
+      statsRow("Yesterday", site.yesterday, views.yesterday) +
+      statsRow("Last 7 days", last7, views.last7) +
+      statsRow("Last 30 days", last30, views.last30) +
+      statsRow("All time", site.total, views.total) +
+      "</tbody>" +
+      "</table>"
     );
   }
 
@@ -209,15 +242,15 @@
     return site.site || site.id || "";
   }
 
+  function viewsBlock(site) {
+    return (site && site.views) || {};
+  }
+
   function card(site, data) {
     // Opening-balance notes stay in data.json / docs — never render on the page.
     var href = site.url || "#";
     var name = site.name || siteId(site) || "site";
     var id = siteId(site);
-    var last7 =
-      site.last7 !== undefined ? site.last7 : site.last_7_days;
-    var last30 =
-      site.last30 !== undefined ? site.last30 : site.last_30_days;
     var daily =
       site.daily_30 ||
       seriesFromRows(data.rows, id, trendEndDate(data), 30);
@@ -232,12 +265,7 @@
       escapeHtml(name) +
       "</a>" +
       "</h2>" +
-      '<dl class="dashboard-metrics">' +
-      metric("Yesterday", site.yesterday) +
-      metric("7 days", last7) +
-      metric("30 days", last30) +
-      metric("Total", site.total) +
-      "</dl>" +
+      statsTable(site) +
       '<div class="dashboard-trend">' +
       '<p class="dashboard-trend-label">30-day trend</p>' +
       sparkline(daily) +

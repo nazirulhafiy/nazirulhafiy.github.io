@@ -18,12 +18,14 @@ import dashboard_data as dd  # noqa: E402
 MYT = ZoneInfo("Asia/Kuching")
 
 
-def _fake_fetch_constant(value: int = 5):
+def _fake_fetch_constant(value: int = 5, views: int | None = None):
+    view_value = value if views is None else views
+
     def fake_fetch(token, site, start, end, path=None):
         out = {}
         day = start
         while day < end:
-            out[day.isoformat()] = value
+            out[day.isoformat()] = {"visits": value, "views": view_value}
             day += timedelta(days=1)
         return out
 
@@ -52,6 +54,8 @@ class DashboardQueryBuilderTests(unittest.TestCase):
         self.assertEqual(len(__import__("re").findall(r"\bbot: 0\b", query)), 3)
         self.assertIn('requestHost_in: ["hafiy.my", "www.hafiy.my"]', query)
         self.assertNotIn("datetimeHour", query)
+        self.assertIn("count", query)
+        self.assertIn("visits", query)
 
 
 class OpeningBalanceConfigTests(unittest.TestCase):
@@ -83,6 +87,35 @@ class OpeningBalanceConfigTests(unittest.TestCase):
         self.assertEqual(dd.OPENING_BALANCE_VALUES["sde2030.com"], 420)
         self.assertEqual(dd.OPENING_BALANCE_VALUES["ai.sarawak.news"], 772)
 
+    def test_opening_views_balance_values(self) -> None:
+        self.assertEqual(dd.OPENING_VIEWS_BALANCE_VALUES["hafiy.my"], 210)
+        self.assertEqual(dd.OPENING_VIEWS_BALANCE_VALUES["pcds2030.com"], 4580)
+        self.assertEqual(dd.OPENING_VIEWS_BALANCE_VALUES["sde2030.com"], 470)
+        self.assertEqual(dd.OPENING_VIEWS_BALANCE_VALUES["ai.sarawak.news"], 820)
+        self.assertLessEqual(dd.OPENING_VIEWS_CHUNK_MAX_DAYS, 93)
+
+    def test_views_opening_starts(self) -> None:
+        # hafiy / pcds / sde match visits starts; ai views start at beacon-live day.
+        self.assertEqual(dd.SITE_VIEWS_OPENING_STARTS["hafiy.my"], date(2026, 10, 17))
+        self.assertEqual(dd.SITE_VIEWS_OPENING_STARTS["pcds2030.com"], date(2026, 9, 3))
+        self.assertEqual(dd.SITE_VIEWS_OPENING_STARTS["sde2030.com"], date(2026, 8, 20))
+        self.assertEqual(dd.SITE_VIEWS_OPENING_STARTS["ai.sarawak.news"], date(2026, 9, 26))
+        self.assertEqual(dd.SITE_OPENING_STARTS["ai.sarawak.news"], date(2026, 10, 19))
+        ai = next(s for s in dd.SITES if s.id == "ai.sarawak.news")
+        self.assertEqual(ai.views_opening.start, date(2026, 9, 26))
+        self.assertEqual(ai.views_opening.value, 820)
+        self.assertEqual(ai.opening.start, date(2026, 10, 19))
+        self.assertEqual(ai.opening.value, 772)
+
+    def test_opening_views_chunks_cover_start_through(self) -> None:
+        chunks = dd.plan_opening_views_chunks(
+            date(2026, 8, 20), date(2026, 12, 2), max_days=45
+        )
+        self.assertEqual(chunks[0][0], date(2026, 8, 20))
+        self.assertEqual(chunks[-1][1], date(2026, 12, 2))
+        for start, end in chunks:
+            self.assertLessEqual((end - start).days + 1, 45)
+
     def test_ai_sarawak_filters_shared_rum_site_by_host(self) -> None:
         site = next(s for s in dd.SITES if s.id == "ai.sarawak.news")
         self.assertEqual(site.site_tag, "d292b3d044cd454f90f5446d28f8d616")
@@ -110,9 +143,9 @@ class MetricsTests(unittest.TestCase):
 
     def test_total_is_opening_plus_rows_from_daily_start(self) -> None:
         daily = {
-            "2026-12-01": 99,  # frozen / pre-daily — ignored for Total
-            "2026-12-02": 88,  # through day — ignored for Total
-            "2026-12-03": 7,  # counts
+            "2026-12-01": {"visits": 99, "views": 120},  # frozen / pre-daily
+            "2026-12-02": {"visits": 88, "views": 90},  # through day
+            "2026-12-03": {"visits": 7, "views": 11},  # counts
         }
         metrics = dd.compute_site_metrics(self.site, daily, self.today)
         self.assertEqual(metrics["openingBalance"]["value"], 193)
@@ -121,6 +154,9 @@ class MetricsTests(unittest.TestCase):
         self.assertNotIn("note", metrics["openingBalance"])
         self.assertEqual(metrics["total"], 193 + 7)
         self.assertEqual(metrics["yesterday"], 7)
+        self.assertEqual(metrics["views"]["openingBalance"]["value"], 210)
+        self.assertEqual(metrics["views"]["total"], 210 + 11)
+        self.assertEqual(metrics["views"]["yesterday"], 11)
 
     def test_until_first_nightly_total_equals_opening(self) -> None:
         # On 2026-12-03 before any Dec-3 row exists, Total = opening only.
@@ -134,10 +170,10 @@ class NightlyPlanTests(unittest.TestCase):
         today = date(2026, 12, 10)
         # Window is 2026-12-03 .. 2026-12-09 (7 days ending yesterday).
         existing = {
-            "2026-11-20": 1,  # frozen — never re-fetched by nightly
-            "2026-12-03": 2,
+            "2026-11-20": {"visits": 1, "views": 1},  # frozen — never re-fetched
+            "2026-12-03": {"visits": 2, "views": 2},
             # gap 2026-12-04 inside window
-            "2026-12-05": 3,
+            "2026-12-05": {"visits": 3, "views": 3},
         }
         planned = dd.plan_nightly_days(existing, today)
         keys = {d.isoformat() for d in planned}
@@ -154,7 +190,7 @@ class NightlyPlanTests(unittest.TestCase):
 
     def test_force_date_overrides(self) -> None:
         planned = dd.plan_nightly_days(
-            {"2026-12-03": 1},
+            {"2026-12-03": {"visits": 1, "views": 1}},
             date(2026, 12, 10),
             force_date=date(2026, 12, 3),
         )
@@ -193,10 +229,11 @@ class NightlyPlanTests(unittest.TestCase):
         )
         by_site = dd.parse_rows(payload)
         hafiy = by_site["hafiy.my"]
-        self.assertEqual(hafiy.get("2026-12-03"), 5)
+        self.assertEqual(hafiy.get("2026-12-03"), {"visits": 5, "views": 5})
         self.assertNotIn("2026-12-04", hafiy)
         metrics = next(s for s in payload["sites"] if s["site"] == "hafiy.my")
         self.assertEqual(metrics["yesterday"], 5)
+        self.assertEqual(metrics["views"]["yesterday"], 5)
 
 
 class SeedHistoryTests(unittest.TestCase):
@@ -217,7 +254,7 @@ class SeedHistoryTests(unittest.TestCase):
             out = {}
             day = start
             while day < end:
-                out[day.isoformat()] = 3
+                out[day.isoformat()] = {"visits": 3, "views": 4}
                 day += timedelta(days=1)
             return out
 
@@ -236,10 +273,11 @@ class SeedHistoryTests(unittest.TestCase):
         by_site = dd.parse_rows(payload)
         hafiy = by_site["hafiy.my"]
         # Existing frozen day kept (not overwritten).
-        self.assertEqual(hafiy["2026-11-15"], 9)
+        self.assertEqual(hafiy["2026-11-15"]["visits"], 9)
         # Other seed days inside the ~30d window filled.
-        self.assertEqual(hafiy["2026-11-16"], 3)
-        self.assertEqual(hafiy["2026-12-02"], 3)
+        self.assertEqual(hafiy["2026-11-16"]["visits"], 3)
+        self.assertEqual(hafiy["2026-11-16"]["views"], 4)
+        self.assertEqual(hafiy["2026-12-02"]["visits"], 3)
         # Never writes on/after DAILY_START during seed-history.
         self.assertNotIn("2026-12-03", hafiy)
 
@@ -259,6 +297,11 @@ class SeedHistoryTests(unittest.TestCase):
                 start=date(2026, 11, 20),
                 through=dd.OPENING_BALANCE_THROUGH,
             ),
+            views_opening=dd.OpeningBalance(
+                value=2,
+                start=date(2026, 11, 20),
+                through=dd.OPENING_BALANCE_THROUGH,
+            ),
         )
         days = dd.plan_seed_history_days(late)
         self.assertEqual(days[0], date(2026, 11, 20))
@@ -273,7 +316,12 @@ class SeedHistoryTests(unittest.TestCase):
         for site in dd.SITES:
             for day in dd.plan_seed_history_days(site):
                 rows.append(
-                    {"site": site.id, "date": day.isoformat(), "visits": 1}
+                    {
+                        "site": site.id,
+                        "date": day.isoformat(),
+                        "visits": 1,
+                        "views": 2,
+                    }
                 )
         existing = {
             "generatedAt": "2026-12-03T12:00:07+08:00",
@@ -314,7 +362,12 @@ class RefreshIdempotencyTests(unittest.TestCase):
         now = datetime(2026, 12, 5, 0, 5, tzinfo=MYT)
         existing = {
             "rows": [
-                {"site": "hafiy.my", "date": "2026-12-03", "visits": 11},
+                {
+                    "site": "hafiy.my",
+                    "date": "2026-12-03",
+                    "visits": 11,
+                    "views": 13,
+                },
             ]
         }
 
@@ -322,15 +375,19 @@ class RefreshIdempotencyTests(unittest.TestCase):
             out = {}
             day = start
             while day < end:
-                out[day.isoformat()] = 99
+                out[day.isoformat()] = {"visits": 99, "views": 101}
                 day += timedelta(days=1)
             return out
 
         payload = dd.run_refresh("tok", existing, now=now, fetch_fn=fake_fetch)
         by_site = dd.parse_rows(payload)
         # 2026-12-03 kept; yesterday 2026-12-04 overwritten/filled with 99.
-        self.assertEqual(by_site["hafiy.my"]["2026-12-03"], 11)
-        self.assertEqual(by_site["hafiy.my"]["2026-12-04"], 99)
+        self.assertEqual(
+            by_site["hafiy.my"]["2026-12-03"], {"visits": 11, "views": 13}
+        )
+        self.assertEqual(
+            by_site["hafiy.my"]["2026-12-04"], {"visits": 99, "views": 101}
+        )
 
     def test_failed_fetch_does_not_wipe_existing_file(self) -> None:
         existing = dd.empty_payload(now=datetime(2026, 12, 3, 12, 0, tzinfo=MYT))
@@ -366,9 +423,70 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(totals["hafiy.my"], 193)
         self.assertEqual(totals["pcds2030.com"], 3226)
         self.assertEqual(totals["sde2030.com"], 420)
+        view_totals = {s["site"]: s["views"]["total"] for s in payload["sites"]}
+        self.assertEqual(view_totals["hafiy.my"], 210)
+        self.assertEqual(view_totals["pcds2030.com"], 4580)
+        self.assertEqual(view_totals["sde2030.com"], 470)
+        self.assertEqual(view_totals["ai.sarawak.news"], 820)
+        ai = next(s for s in payload["sites"] if s["site"] == "ai.sarawak.news")
+        self.assertEqual(ai["views"]["openingBalance"]["start"], "2026-09-26")
         for site in payload["sites"]:
             self.assertNotIn("note", site)
             self.assertNotIn("note", site["openingBalance"])
+            self.assertIn("views", site)
+            self.assertEqual(
+                site["views"]["openingBalance"]["through"], "2026-12-02"
+            )
+
+
+class SeedViewsOpeningTests(unittest.TestCase):
+    def test_seed_views_does_not_change_visits(self) -> None:
+        existing = {
+            "generatedAt": "2026-12-10T06:00:47+08:00",
+            "rows": [
+                {"site": "hafiy.my", "date": "2026-12-03", "visits": 4},
+                {"site": "hafiy.my", "date": "2026-12-09", "visits": 2},
+            ],
+        }
+
+        def fake_fetch(token, site, start, end, path=None):
+            out = {}
+            day = start
+            while day < end:
+                out[day.isoformat()] = {"visits": 999, "views": 42}
+                day += timedelta(days=1)
+            return out
+
+        # Patch opening fetch so seed-views-opening does not hit the network.
+        original = dd.fetch_opening_views
+
+        def fake_opening(token, site, *, max_days=dd.OPENING_VIEWS_CHUNK_MAX_DAYS):
+            return {
+                "site": site.id,
+                "firstCloudflareDay": site.views_opening.start.isoformat(),
+                "through": site.views_opening.through.isoformat(),
+                "chunkMaxDays": max_days,
+                "chunks": [],
+                "openingViews": site.views_opening.value,
+            }
+
+        dd.fetch_opening_views = fake_opening  # type: ignore[assignment]
+        try:
+            payload = dd.run_refresh(
+                "tok",
+                existing,
+                now=datetime(2026, 12, 10, 12, 0, tzinfo=MYT),
+                seed_views_opening=True,
+                fetch_fn=fake_fetch,
+            )
+        finally:
+            dd.fetch_opening_views = original  # type: ignore[assignment]
+
+        by_site = dd.parse_rows(payload)
+        self.assertEqual(by_site["hafiy.my"]["2026-12-03"]["visits"], 4)
+        self.assertEqual(by_site["hafiy.my"]["2026-12-03"]["views"], 42)
+        self.assertEqual(by_site["hafiy.my"]["2026-12-09"]["visits"], 2)
+        self.assertEqual(by_site["hafiy.my"]["2026-12-09"]["views"], 42)
 
 
 class DisplayPathTests(unittest.TestCase):
