@@ -137,12 +137,12 @@
   function metricPair(label, visits, views) {
     var visitsText = formatNumber(visits);
     var viewsText = formatNumber(views);
+    // Stacked at every width (CSS); no inline " · " separator.
     var pair =
       '<span class="dashboard-metric-pair">' +
       '<span class="dashboard-metric-part">' +
       visitsText +
       ' <span class="dashboard-metric-unit">visits</span></span>' +
-      '<span class="dashboard-metric-sep" aria-hidden="true"> · </span>' +
       '<span class="dashboard-metric-part">' +
       viewsText +
       ' <span class="dashboard-metric-unit">views</span></span>' +

@@ -392,22 +392,20 @@ async function assertDashboardTrends(page, viewportWidth) {
 
 /**
  * Inject 4-digit visit/view pairs (pcds-scale) and assert no metric overflows
- * its card or overlaps a sibling metric. Phone widths are the risk.
+ * its card or overlaps a sibling metric. Runs at every viewport (incl. 1280
+ * desktop and 320/375/390 phone) because stacked pairs still sit in a 2×2
+ * metric grid that can collide when numbers are long.
  */
 async function assertDashboardLongMetrics(page, viewportWidth) {
-  // Desktop already fits the inline pair; stress-test narrow only.
-  if (viewportWidth >= 640) return []
-  return page.evaluate(({ tolerance }) => {
+  return page.evaluate(({ tolerance, viewportWidth: width }) => {
     const longPair =
       '<span class="dashboard-metric-pair">' +
       '<span class="dashboard-metric-part">1,282 <span class="dashboard-metric-unit">visits</span></span>' +
-      '<span class="dashboard-metric-sep" aria-hidden="true"> · </span>' +
       '<span class="dashboard-metric-part">2,106 <span class="dashboard-metric-unit">views</span></span>' +
       '</span>'
     const longTotal =
       '<span class="dashboard-metric-pair">' +
       '<span class="dashboard-metric-part">3,419 <span class="dashboard-metric-unit">visits</span></span>' +
-      '<span class="dashboard-metric-sep" aria-hidden="true"> · </span>' +
       '<span class="dashboard-metric-part">4,856 <span class="dashboard-metric-unit">views</span></span>' +
       '</span>'
     const cards = [...document.querySelectorAll('.dashboard-card')]
@@ -417,11 +415,13 @@ async function assertDashboardLongMetrics(page, viewportWidth) {
       if (dds.length < 4) {
         failures.push({
           kind: 'dashboard-metric-overflow',
-          detail: 'expected 4 metric dd elements',
+          detail: `viewport ${width}: expected 4 metric dd elements`,
         })
         continue
       }
-      // 30 days + Total are the long-number cells that collided before.
+      // Stress every cell — Yesterday/7d also collided when inline.
+      dds[0].innerHTML = longPair
+      dds[1].innerHTML = longPair
       dds[2].innerHTML = longPair
       dds[3].innerHTML = longTotal
       const cardRect = card.getBoundingClientRect()
@@ -431,13 +431,13 @@ async function assertDashboardLongMetrics(page, viewportWidth) {
         if (rect.right > cardRect.right + tolerance) {
           failures.push({
             kind: 'dashboard-metric-overflow',
-            detail: `metric ${i} right edge ${rect.right.toFixed(1)} past card ${cardRect.right.toFixed(1)}`,
+            detail: `viewport ${width}: metric ${i} right edge ${rect.right.toFixed(1)} past card ${cardRect.right.toFixed(1)}`,
           })
         }
         if (rect.left < cardRect.left - tolerance) {
           failures.push({
             kind: 'dashboard-metric-overflow',
-            detail: `metric ${i} left edge past card`,
+            detail: `viewport ${width}: metric ${i} left edge past card`,
           })
         }
         for (let j = i + 1; j < metrics.length; j += 1) {
@@ -447,14 +447,14 @@ async function assertDashboardLongMetrics(page, viewportWidth) {
           if (overlapX > tolerance && overlapY > tolerance) {
             failures.push({
               kind: 'dashboard-metric-overflow',
-              detail: `metrics ${i} and ${j} overlap (${overlapX.toFixed(1)}×${overlapY.toFixed(1)})`,
+              detail: `viewport ${width}: metrics ${i} and ${j} overlap (${overlapX.toFixed(1)}×${overlapY.toFixed(1)})`,
             })
           }
         }
       }
     }
     return failures
-  }, { tolerance: TOLERANCE_PX })
+  }, { tolerance: TOLERANCE_PX, viewportWidth })
 }
 
 async function runBrowser(name, port) {

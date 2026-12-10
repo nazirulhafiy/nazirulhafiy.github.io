@@ -91,20 +91,28 @@
   line-height: 1.2;
 }
 
-/* Desktop / wide: "15 visits · 42 views" on one line. */
+/*
+ * All widths: stack views under visits (no inline " · " pair). Keeps
+ * 4-digit pairs (e.g. "1,282 visits" / "2,106 views") from colliding
+ * across columns or spilling past the card edge on desktop and phone.
+ */
 .dashboard-metric-pair {
-  display: inline-block;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
   max-width: 100%;
   font-size: 0.95rem;
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.25;
-  white-space: nowrap;
+  white-space: normal;
   font-variant-numeric: tabular-nums;
 }
 
 .dashboard-metric-part {
-  display: inline;
+  display: block;
+  max-width: 100%;
 }
 
 .dashboard-metric-unit {
@@ -114,27 +122,12 @@
 }
 
 .dashboard-metric-sep {
-  font-weight: 400;
-  color: var(--muted);
+  display: none;
 }
 
-/*
- * Phone / narrow (< 40rem grid breakpoint): stack views under visits so
- * 4-digit pairs (e.g. "1,282 visits" / "2,106 views") never collide or
- * spill past the card edge. Desktop (≥ 40rem) keeps the inline · pair.
- */
 @media (max-width: 39.99rem) {
   .dashboard-metric-pair {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.1rem;
-    white-space: normal;
     font-size: 0.88rem;
-  }
-
-  .dashboard-metric-sep {
-    display: none;
   }
 }
 
