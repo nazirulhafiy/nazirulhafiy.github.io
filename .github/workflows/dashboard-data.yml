@@ -7,6 +7,15 @@ on:
   schedule:
     - cron: "0 22 * * *"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "refresh (default nightly) or seed-views-opening (one-time page-view back-fill)"
+        required: false
+        default: refresh
+        type: choice
+        options:
+          - refresh
+          - seed-views-opening
 
 permissions:
   contents: write
@@ -21,12 +30,17 @@ jobs:
       - name: Refresh dashboard/data.json
         env:
           CLOUDFLARE_ANALYTICS_TOKEN: ${{ secrets.CLOUDFLARE_ANALYTICS_TOKEN }}
+          DASHBOARD_MODE: ${{ github.event.inputs.mode || 'refresh' }}
         run: |
           if [ -z "$CLOUDFLARE_ANALYTICS_TOKEN" ]; then
             echo "CLOUDFLARE_ANALYTICS_TOKEN secret is missing" >&2
             exit 1
           fi
-          python3 scripts/dashboard_data.py --out dashboard/data.json
+          if [ "$DASHBOARD_MODE" = "seed-views-opening" ]; then
+            python3 scripts/dashboard_data.py --seed-views-opening --out dashboard/data.json
+          else
+            python3 scripts/dashboard_data.py --out dashboard/data.json
+          fi
 
       - name: Commit data.json if changed
         run: |
@@ -37,5 +51,9 @@ jobs:
             echo "dashboard/data.json unchanged"
             exit 0
           fi
-          git commit -m "chore(dashboard): refresh visit data"
+          if [ "${{ github.event.inputs.mode }}" = "seed-views-opening" ]; then
+            git commit -m "chore(dashboard): seed page-view openings and row views"
+          else
+            git commit -m "chore(dashboard): refresh visit data"
+          fi
           git push

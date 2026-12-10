@@ -134,14 +134,26 @@
     );
   }
 
-  function metric(label, value) {
+  function metricPair(label, visits, views) {
+    var visitsText = formatNumber(visits);
+    var viewsText = formatNumber(views);
+    var pair =
+      '<span class="dashboard-metric-pair">' +
+      '<span class="dashboard-metric-part">' +
+      visitsText +
+      ' <span class="dashboard-metric-unit">visits</span></span>' +
+      '<span class="dashboard-metric-sep" aria-hidden="true"> · </span>' +
+      '<span class="dashboard-metric-part">' +
+      viewsText +
+      ' <span class="dashboard-metric-unit">views</span></span>' +
+      "</span>";
     return (
       '<div class="dashboard-metric">' +
       "<dt>" +
       label +
       "</dt>" +
       "<dd>" +
-      formatNumber(value) +
+      pair +
       "</dd>" +
       "</div>"
     );
@@ -209,6 +221,10 @@
     return site.site || site.id || "";
   }
 
+  function viewsBlock(site) {
+    return (site && site.views) || {};
+  }
+
   function card(site, data) {
     // Opening-balance notes stay in data.json / docs — never render on the page.
     var href = site.url || "#";
@@ -218,6 +234,7 @@
       site.last7 !== undefined ? site.last7 : site.last_7_days;
     var last30 =
       site.last30 !== undefined ? site.last30 : site.last_30_days;
+    var views = viewsBlock(site);
     var daily =
       site.daily_30 ||
       seriesFromRows(data.rows, id, trendEndDate(data), 30);
@@ -233,10 +250,10 @@
       "</a>" +
       "</h2>" +
       '<dl class="dashboard-metrics">' +
-      metric("Yesterday", site.yesterday) +
-      metric("7 days", last7) +
-      metric("30 days", last30) +
-      metric("Total", site.total) +
+      metricPair("Yesterday", site.yesterday, views.yesterday) +
+      metricPair("7 days", last7, views.last7) +
+      metricPair("30 days", last30, views.last30) +
+      metricPair("Total", site.total, views.total) +
       "</dl>" +
       '<div class="dashboard-trend">' +
       '<p class="dashboard-trend-label">30-day trend</p>' +

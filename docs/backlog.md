@@ -33,7 +33,8 @@ Practical next tasks from the current repo audit. Keep this list grounded in mai
 
 ## Technical cleanup
 
-- [ ] After the first successful nightly `dashboard-data` workflow (post-2026-12-03), confirm Dec-3 rows land and Totals move above the opening balances (193 / 3226 / 420 / 772). Seeded trend history (30 days through 2026-12-02) is already committed for all four sites.
+- [x] After the first successful nightly `dashboard-data` workflow (post-2026-12-03), confirm Dec-3 rows land and Totals move above the opening balances (193 / 3226 / 420 / 772). Seeded trend history (30 days through 2026-12-02) is already committed for all four sites.
+- [x] Dashboard cards show page views beside visits (`N visits · M views`) for Yesterday / 7d / 30d / Total; views openings + row `views` are additive on `schemaVersion: 2` (visits fields unchanged for Maintainer Bot).
 - [ ] Review `ai.sarawak.news` opening balance: 500 of 772 is a seed from an old canvas with an unknown start day (config start shown as 2026-10-19).
 - [ ] Remove `.DS_Store` from the repository if it is tracked; otherwise ensure `.gitignore` prevents it from being added.
 - [ ] If CSS changes, update the `styles.css?v=` cache-busting query consistently across public pages (currently `v=50` after contact Projects merge / Games section removal).

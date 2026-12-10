@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Fetch Cloudflare Web Analytics unique visits into dashboard/data.json.
+"""Fetch Cloudflare Web Analytics visits + page views into dashboard/data.json.
 
 Requires env CLOUDFLARE_ANALYTICS_TOKEN (never logged). Stdlib only.
 
 Usage:
   CLOUDFLARE_ANALYTICS_TOKEN=… python3 scripts/dashboard_data.py --out dashboard/data.json
   CLOUDFLARE_ANALYTICS_TOKEN=… python3 scripts/dashboard_data.py --seed-history --out dashboard/data.json
+  CLOUDFLARE_ANALYTICS_TOKEN=… python3 scripts/dashboard_data.py --seed-views-opening --out dashboard/data.json
 """
 
 from __future__ import annotations
@@ -28,8 +29,10 @@ ACCOUNT_TAG = "99c162f57189ba66f8baedb6c9d9a2ed"
 MYT = ZoneInfo("Asia/Kuching")
 UTC = timezone.utc
 
+# Additive views fields do not require a schema bump; Maintainer Bot keeps
+# reading visits / openingBalance unchanged at schemaVersion 2.
 SCHEMA_VERSION = 2
-# Daily visit rows that count toward Total start on this MYT day (inclusive).
+# Daily visit/view rows that count toward Total start on this MYT day (inclusive).
 DAILY_START = date(2026, 12, 3)
 # Opening balances cover each site's start through this MYT day (inclusive).
 OPENING_BALANCE_THROUGH = date(2026, 12, 2)
@@ -38,10 +41,14 @@ SERIES_DAYS = 30
 # Scheduled at 06:00 MYT (22:00 UTC); "yesterday" is still the previous full MYT day.
 BACKFILL_CAP_DAYS = 7
 DAY_QUERY_BATCH_SIZE = 35
+# Opening-views range queries: Cloudflare GraphQL adaptive windows inflate above
+# ~93 days; use ≤45-day chunks (still within that cap) so totals match day-aliased sums.
+OPENING_VIEWS_CHUNK_MAX_DAYS = 45
 
+DayMetrics = dict[str, int]  # {"visits": N, "views": M}
 FetchFn = Callable[
     [str, "SiteConfig", date, date, "PathSplit | None"],
-    dict[str, int],
+    dict[str, DayMetrics],
 ]
 
 
@@ -67,6 +74,16 @@ SITE_OPENING_STARTS: dict[str, date] = {
     "ai.sarawak.news": date(2026, 10, 19),
 }
 
+# Page-view openings: Cloudflare RUM `count` (same bot/Linux/host filters as
+# visits), chunked ≤ OPENING_VIEWS_CHUNK_MAX_DAYS from each site start through
+# OPENING_BALANCE_THROUGH. Filled via --seed-views-opening / workflow_dispatch.
+OPENING_VIEWS_BALANCE_VALUES: dict[str, int] = {
+    "hafiy.my": 210,
+    "pcds2030.com": 4580,
+    "sde2030.com": 470,
+    "ai.sarawak.news": 310,
+}
+
 
 @dataclass(frozen=True)
 class OpeningBalance:
@@ -89,6 +106,7 @@ class SiteConfig:
     name: str
     site_tag: str
     opening: OpeningBalance
+    views_opening: OpeningBalance
     hosts: tuple[str, ...] = ()
     paths: tuple[PathSplit, ...] = ()
     url: str = ""
@@ -104,6 +122,19 @@ def _opening_for(site_id: str) -> OpeningBalance:
     )
 
 
+def _views_opening_for(site_id: str) -> OpeningBalance:
+    if (
+        site_id not in OPENING_VIEWS_BALANCE_VALUES
+        or site_id not in SITE_OPENING_STARTS
+    ):
+        raise KeyError(f"missing views opening-balance config for {site_id}")
+    return OpeningBalance(
+        value=int(OPENING_VIEWS_BALANCE_VALUES[site_id]),
+        start=SITE_OPENING_STARTS[site_id],
+        through=OPENING_BALANCE_THROUGH,
+    )
+
+
 # Hardcoded site list — token cannot list sites. Add a site with one entry.
 SITES: tuple[SiteConfig, ...] = (
     SiteConfig(
@@ -111,6 +142,7 @@ SITES: tuple[SiteConfig, ...] = (
         name="hafiy.my",
         site_tag="074be6411e7648d5bccddf3a976c72b6",
         opening=_opening_for("hafiy.my"),
+        views_opening=_views_opening_for("hafiy.my"),
         hosts=("hafiy.my", "www.hafiy.my"),
         url="https://hafiy.my/",
     ),
@@ -119,6 +151,7 @@ SITES: tuple[SiteConfig, ...] = (
         name="pcds2030.com",
         site_tag="d9128ca2b1024d93b53724e64048e6d5",
         opening=_opening_for("pcds2030.com"),
+        views_opening=_views_opening_for("pcds2030.com"),
         url="https://pcds2030.com/",
     ),
     SiteConfig(
@@ -126,6 +159,7 @@ SITES: tuple[SiteConfig, ...] = (
         name="sde2030.com",
         site_tag="3b62d827caf048a6afb0f7ce668f43fb",
         opening=_opening_for("sde2030.com"),
+        views_opening=_views_opening_for("sde2030.com"),
         url="https://sde2030.com/",
     ),
     # Cloudflare Web Analytics RUM site "sarawak.news" (shared with
@@ -135,6 +169,7 @@ SITES: tuple[SiteConfig, ...] = (
         name="ai.sarawak.news",
         site_tag="d292b3d044cd454f90f5446d28f8d616",
         opening=_opening_for("ai.sarawak.news"),
+        views_opening=_views_opening_for("ai.sarawak.news"),
         hosts=("ai.sarawak.news",),
         url="https://ai.sarawak.news/",
     ),
@@ -215,6 +250,26 @@ def iter_myt_days(start_day: date, end_day_exclusive: date) -> list[date]:
     return days
 
 
+def plan_opening_views_chunks(
+    start_day: date,
+    through_day: date = OPENING_BALANCE_THROUGH,
+    *,
+    max_days: int = OPENING_VIEWS_CHUNK_MAX_DAYS,
+) -> list[tuple[date, date]]:
+    """Inclusive (start, end) chunks covering start_day..through_day."""
+    if max_days < 1:
+        raise ValueError("max_days must be >= 1")
+    if start_day > through_day:
+        return []
+    chunks: list[tuple[date, date]] = []
+    cursor = start_day
+    while cursor <= through_day:
+        end = min(cursor + timedelta(days=max_days - 1), through_day)
+        chunks.append((cursor, end))
+        cursor = end + timedelta(days=1)
+    return chunks
+
+
 def build_daily_batch_query(
     account_tag: str,
     site: SiteConfig,
@@ -237,6 +292,7 @@ def build_daily_batch_query(
             f"        limit: 1\n"
             f"        filter: {gql_literal(filt)}\n"
             f"      ) {{\n"
+            f"        count\n"
             f"        sum {{\n"
             f"          visits\n"
             f"        }}\n"
@@ -248,6 +304,34 @@ def build_daily_batch_query(
         "  viewer {\n"
         f"    accounts(filter: {{ accountTag: {gql_literal(account_tag)} }}) {{\n"
         f"{joined}\n"
+        "    }\n"
+        "  }\n"
+        "}"
+    )
+
+
+def build_range_pageviews_query(
+    account_tag: str,
+    site: SiteConfig,
+    start_day: date,
+    end_inclusive: date,
+    path: PathSplit | None = None,
+) -> str:
+    geq, _ = myt_day_bounds(start_day)
+    _, lt = myt_day_bounds(end_inclusive)
+    filt = build_filter(site, geq, lt, path=path)
+    return (
+        "query DashboardViewsOpening {\n"
+        "  viewer {\n"
+        f"    accounts(filter: {{ accountTag: {gql_literal(account_tag)} }}) {{\n"
+        "      rumPageloadEventsAdaptiveGroups(\n"
+        "        limit: 1\n"
+        f"        filter: {gql_literal(filt)}\n"
+        "      ) {\n"
+        "        count\n"
+        "        sum { visits }\n"
+        "        avg { sampleInterval }\n"
+        "      }\n"
         "    }\n"
         "  }\n"
         "}"
@@ -302,50 +386,123 @@ def graphql_request(token: str, query: str) -> dict[str, Any]:
     return data
 
 
-def extract_daily_alias_visits(
+def extract_daily_alias_metrics(
     data: dict[str, Any], days: list[date]
-) -> dict[str, int]:
+) -> dict[str, DayMetrics]:
     try:
         accounts = data["viewer"]["accounts"]
     except (KeyError, TypeError) as exc:
         raise GraphQLError(f"unexpected GraphQL shape: {exc}") from None
     if not accounts:
-        return {day.isoformat(): 0 for day in days}
+        return {day.isoformat(): {"visits": 0, "views": 0} for day in days}
     account = accounts[0]
     if not isinstance(account, dict):
         raise GraphQLError("accounts[0] was not an object")
-    out: dict[str, int] = {}
+    out: dict[str, DayMetrics] = {}
     for day in days:
         alias = day_alias(day)
         groups = account.get(alias)
         if groups is None or not isinstance(groups, list) or not groups:
-            out[day.isoformat()] = 0
+            out[day.isoformat()] = {"visits": 0, "views": 0}
             continue
         try:
             visits = groups[0]["sum"]["visits"]
+            views = groups[0].get("count")
         except (KeyError, TypeError, IndexError) as exc:
             raise GraphQLError(f"unexpected {alias} group shape: {exc}") from None
-        out[day.isoformat()] = int(visits or 0)
+        out[day.isoformat()] = {
+            "visits": int(visits or 0),
+            "views": int(views or 0),
+        }
     return out
 
 
-def fetch_daily_visits(
+def extract_range_pageviews(data: dict[str, Any]) -> tuple[int, int, float]:
+    try:
+        accounts = data["viewer"]["accounts"]
+    except (KeyError, TypeError) as exc:
+        raise GraphQLError(f"unexpected GraphQL shape: {exc}") from None
+    if not accounts:
+        return 0, 0, 1.0
+    account = accounts[0]
+    if not isinstance(account, dict):
+        raise GraphQLError("accounts[0] was not an object")
+    groups = account.get("rumPageloadEventsAdaptiveGroups")
+    if not isinstance(groups, list) or not groups:
+        return 0, 0, 1.0
+    group = groups[0]
+    try:
+        views = int(group.get("count") or 0)
+        visits = int((group.get("sum") or {}).get("visits") or 0)
+        sample = float((group.get("avg") or {}).get("sampleInterval") or 1)
+    except (TypeError, ValueError) as exc:
+        raise GraphQLError(f"unexpected range group shape: {exc}") from None
+    return views, visits, sample
+
+
+def fetch_daily_metrics(
     token: str,
     site: SiteConfig,
     start_day: date,
     end_day_exclusive: date,
     path: PathSplit | None = None,
-) -> dict[str, int]:
+) -> dict[str, DayMetrics]:
     days = iter_myt_days(start_day, end_day_exclusive)
     if not days:
         return {}
-    merged: dict[str, int] = {}
+    merged: dict[str, DayMetrics] = {}
     for offset in range(0, len(days), DAY_QUERY_BATCH_SIZE):
         batch = days[offset : offset + DAY_QUERY_BATCH_SIZE]
         query = build_daily_batch_query(ACCOUNT_TAG, site, batch, path=path)
         data = graphql_request(token, query)
-        merged.update(extract_daily_alias_visits(data, batch))
+        merged.update(extract_daily_alias_metrics(data, batch))
     return merged
+
+
+# Back-compat alias used by older tests / callers.
+fetch_daily_visits = fetch_daily_metrics
+
+
+def fetch_opening_views(
+    token: str,
+    site: SiteConfig,
+    *,
+    max_days: int = OPENING_VIEWS_CHUNK_MAX_DAYS,
+) -> dict[str, Any]:
+    """Sum page-view `count` from site start through OPENING_BALANCE_THROUGH."""
+    chunks_meta: list[dict[str, Any]] = []
+    total_views = 0
+    for start_day, end_day in plan_opening_views_chunks(
+        site.views_opening.start, site.views_opening.through, max_days=max_days
+    ):
+        query = build_range_pageviews_query(
+            ACCOUNT_TAG, site, start_day, end_day
+        )
+        data = graphql_request(token, query)
+        views, visits, sample = extract_range_pageviews(data)
+        geq, _ = myt_day_bounds(start_day)
+        _, lt = myt_day_bounds(end_day)
+        chunks_meta.append(
+            {
+                "start": start_day.isoformat(),
+                "end": end_day.isoformat(),
+                "days": (end_day - start_day).days + 1,
+                "geq": geq,
+                "lt": lt,
+                "views": views,
+                "visits": visits,
+                "sampleInterval": sample,
+            }
+        )
+        total_views += views
+    return {
+        "site": site.id,
+        "firstCloudflareDay": site.views_opening.start.isoformat(),
+        "through": site.views_opening.through.isoformat(),
+        "chunkMaxDays": max_days,
+        "chunks": chunks_meta,
+        "openingViews": total_views,
+    }
 
 
 def fetch_days_contiguous(
@@ -354,11 +511,11 @@ def fetch_days_contiguous(
     days: list[date],
     path: PathSplit | None = None,
     *,
-    fetch_fn: FetchFn = fetch_daily_visits,
-) -> dict[str, int]:
+    fetch_fn: FetchFn = fetch_daily_metrics,
+) -> dict[str, DayMetrics]:
     if not days:
         return {}
-    fresh: dict[str, int] = {}
+    fresh: dict[str, DayMetrics] = {}
     run_start = days[0]
     prev = days[0]
     for day in days[1:] + [None]:  # type: ignore[list-item]
@@ -376,9 +533,21 @@ def fetch_days_contiguous(
 # --- Rows / metrics ---------------------------------------------------------
 
 
-def parse_rows(payload: dict[str, Any]) -> dict[str, dict[str, int]]:
-    """site_id → {YYYY-MM-DD → visits}."""
-    by_site: dict[str, dict[str, int]] = {site.id: {} for site in SITES}
+def _coerce_day_metrics(raw: Any) -> DayMetrics:
+    if isinstance(raw, dict) and ("visits" in raw or "views" in raw):
+        return {
+            "visits": int(raw.get("visits") or 0),
+            "views": int(raw.get("views") or 0),
+        }
+    try:
+        return {"visits": int(raw or 0), "views": 0}
+    except (TypeError, ValueError):
+        return {"visits": 0, "views": 0}
+
+
+def parse_rows(payload: dict[str, Any]) -> dict[str, dict[str, DayMetrics]]:
+    """site_id → {YYYY-MM-DD → {visits, views}}."""
+    by_site: dict[str, dict[str, DayMetrics]] = {site.id: {} for site in SITES}
     rows = payload.get("rows")
     if not isinstance(rows, list):
         return by_site
@@ -390,22 +559,46 @@ def parse_rows(payload: dict[str, Any]) -> dict[str, dict[str, int]]:
         if site_id not in by_site:
             by_site[site_id] = {}
         try:
-            by_site[site_id][day] = int(row.get("visits") or 0)
+            visits = int(row.get("visits") or 0)
         except (TypeError, ValueError):
             continue
+        try:
+            views = int(row["views"]) if "views" in row and row["views"] is not None else 0
+        except (TypeError, ValueError):
+            views = 0
+        by_site[site_id][day] = {"visits": visits, "views": views}
     return by_site
 
 
-def rows_for_site(by_site: dict[str, dict[str, int]], site_id: str) -> dict[str, int]:
+def rows_for_site(
+    by_site: dict[str, dict[str, DayMetrics]], site_id: str
+) -> dict[str, DayMetrics]:
     return dict(sorted((by_site.get(site_id) or {}).items()))
 
 
-def flatten_rows(by_site: dict[str, dict[str, int]]) -> list[dict[str, Any]]:
+def flatten_rows(
+    by_site: dict[str, dict[str, DayMetrics]],
+) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for site_id in sorted(by_site.keys()):
-        for day, visits in sorted(by_site[site_id].items()):
-            rows.append({"site": site_id, "date": day, "visits": int(visits)})
+        for day, metrics in sorted(by_site[site_id].items()):
+            rows.append(
+                {
+                    "site": site_id,
+                    "date": day,
+                    "visits": int(metrics.get("visits") or 0),
+                    "views": int(metrics.get("views") or 0),
+                }
+            )
     return rows
+
+
+def visits_only(daily: dict[str, DayMetrics]) -> dict[str, int]:
+    return {day: int(m.get("visits") or 0) for day, m in daily.items()}
+
+
+def views_only(daily: dict[str, DayMetrics]) -> dict[str, int]:
+    return {day: int(m.get("views") or 0) for day, m in daily.items()}
 
 
 def sum_range(daily: dict[str, int], start: date, end_inclusive: date) -> int:
@@ -415,29 +608,37 @@ def sum_range(daily: dict[str, int], start: date, end_inclusive: date) -> int:
     return total
 
 
-def compute_site_metrics(
-    site: SiteConfig,
-    daily: dict[str, int],
-    today_myt: date,
-) -> dict[str, Any]:
-    """Total = openingBalance + sum(rows on/after DAILY_START). Pre-DAILY_START ignored."""
-    yesterday = today_myt - timedelta(days=1)
-    daily_contrib = 0
-    for day_key, visits in daily.items():
+def _window_sum(daily: dict[str, int], today_myt: date, length: int) -> int:
+    days = [
+        (today_myt - timedelta(days=offset)).isoformat()
+        for offset in range(length, 0, -1)
+    ]
+    return sum(int(daily.get(d, 0)) for d in days)
+
+
+def _daily_contrib(daily: dict[str, int], yesterday: date) -> int:
+    contrib = 0
+    for day_key, value in daily.items():
         try:
             day = date.fromisoformat(day_key)
         except ValueError:
             continue
         if day >= DAILY_START and day <= yesterday:
-            daily_contrib += int(visits)
+            contrib += int(value)
+    return contrib
 
-    days_7 = [
-        (today_myt - timedelta(days=offset)).isoformat() for offset in range(7, 0, -1)
-    ]
-    days_30 = [
-        (today_myt - timedelta(days=offset)).isoformat()
-        for offset in range(SERIES_DAYS, 0, -1)
-    ]
+
+def compute_site_metrics(
+    site: SiteConfig,
+    daily: dict[str, DayMetrics],
+    today_myt: date,
+) -> dict[str, Any]:
+    """Total = openingBalance + sum(rows on/after DAILY_START). Pre-DAILY_START ignored."""
+    yesterday = today_myt - timedelta(days=1)
+    visits = visits_only(daily)
+    views = views_only(daily)
+    visits_contrib = _daily_contrib(visits, yesterday)
+    views_contrib = _daily_contrib(views, yesterday)
 
     return {
         "site": site.id,
@@ -448,15 +649,26 @@ def compute_site_metrics(
             "start": site.opening.start.isoformat(),
             "through": site.opening.through.isoformat(),
         },
-        "total": int(site.opening.value) + daily_contrib,
-        "yesterday": int(daily.get(yesterday.isoformat(), 0)),
-        "last7": sum(int(daily.get(d, 0)) for d in days_7),
-        "last30": sum(int(daily.get(d, 0)) for d in days_30),
+        "total": int(site.opening.value) + visits_contrib,
+        "yesterday": int(visits.get(yesterday.isoformat(), 0)),
+        "last7": _window_sum(visits, today_myt, 7),
+        "last30": _window_sum(visits, today_myt, SERIES_DAYS),
+        "views": {
+            "openingBalance": {
+                "value": int(site.views_opening.value),
+                "start": site.views_opening.start.isoformat(),
+                "through": site.views_opening.through.isoformat(),
+            },
+            "total": int(site.views_opening.value) + views_contrib,
+            "yesterday": int(views.get(yesterday.isoformat(), 0)),
+            "last7": _window_sum(views, today_myt, 7),
+            "last30": _window_sum(views, today_myt, SERIES_DAYS),
+        },
     }
 
 
 def plan_nightly_days(
-    existing_daily: dict[str, int],
+    existing_daily: dict[str, DayMetrics],
     today_myt: date,
     *,
     force_date: date | None = None,
@@ -507,7 +719,7 @@ def plan_seed_history_days(site: SiteConfig) -> list[date]:
 
 
 def build_payload_from_rows(
-    by_site: dict[str, dict[str, int]],
+    by_site: dict[str, dict[str, DayMetrics]],
     *,
     now: datetime | None = None,
 ) -> dict[str, Any]:
@@ -525,12 +737,14 @@ def build_payload_from_rows(
         "accountTag": ACCOUNT_TAG,
         "filters": {"bot": 0, "userAgentOS_neq": "Linux"},
         "note": (
-            "Approximate unique visits (Cloudflare Web Analytics / RUM); "
+            "Approximate unique visits and page views (Cloudflare Web Analytics / RUM); "
             "bots and Linux user-agents excluded. MYT calendar days. "
-            "Total = openingBalance (site start through "
-            f"{OPENING_BALANCE_THROUGH.isoformat()}) + sum of rows on/after "
-            f"{DAILY_START.isoformat()}. Rows only grow; pre-"
-            f"{DAILY_START.isoformat()} rows are frozen after --seed-history."
+            "Total visits = openingBalance (site start through "
+            f"{OPENING_BALANCE_THROUGH.isoformat()}) + sum of row visits on/after "
+            f"{DAILY_START.isoformat()}. Total views = views.openingBalance + sum of "
+            f"row views on/after {DAILY_START.isoformat()}. Rows only grow; pre-"
+            f"{DAILY_START.isoformat()} rows are frozen after --seed-history. "
+            "Additive views fields keep schemaVersion 2."
         ),
         "sites": sites_out,
         "rows": flatten_rows(by_site),
@@ -544,16 +758,48 @@ def run_refresh(
     now: datetime | None = None,
     force_date: date | None = None,
     seed_history: bool = False,
-    fetch_fn: FetchFn = fetch_daily_visits,
+    seed_views_opening: bool = False,
+    fetch_fn: FetchFn = fetch_daily_metrics,
 ) -> dict[str, Any]:
     now_myt = myt_now(now)
     today = now_myt.date()
     by_site = parse_rows(existing)
     rows_changed = False
+    opening_report: list[dict[str, Any]] = []
+
+    if seed_views_opening:
+        for site in SITES:
+            report = fetch_opening_views(token, site)
+            opening_report.append(report)
+            # Prefer live GraphQL total when seeding; constants stay the source
+            # of truth for nightly after values are committed to the script.
+            live_value = int(report["openingViews"])
+            if live_value != site.views_opening.value:
+                # Keep SiteConfig constants as committed; warn on stderr only.
+                print(
+                    f"views opening for {site.id}: live={live_value} "
+                    f"constant={site.views_opening.value}",
+                    file=sys.stderr,
+                )
 
     for site in SITES:
         current = rows_for_site(by_site, site.id)
-        if seed_history:
+        if seed_views_opening:
+            # One-time: refresh views on every known row and every post-dailyStart
+            # day through yesterday (visits stay untouched in the merge below).
+            yesterday = today - timedelta(days=1)
+            to_fetch = sorted(
+                {
+                    date.fromisoformat(k)
+                    for k in current
+                }
+                | set(
+                    iter_myt_days(DAILY_START, today)
+                    if yesterday >= DAILY_START
+                    else []
+                )
+            )
+        elif seed_history:
             to_fetch = plan_seed_history_days(site)
             # Seed only fills missing frozen days — never overwrite existing.
             to_fetch = [d for d in to_fetch if d.isoformat() not in current]
@@ -566,37 +812,75 @@ def run_refresh(
             fresh = fetch_days_contiguous(
                 token, site, to_fetch, fetch_fn=fetch_fn
             )
-            for day_key, visits in fresh.items():
+            for day_key, metrics in fresh.items():
                 day = date.fromisoformat(day_key)
+                metrics = _coerce_day_metrics(metrics)
                 if seed_history and day >= DAILY_START:
                     continue  # seed-history is frozen pre-DAILY_START only
                 if (
                     not seed_history
+                    and not seed_views_opening
                     and day < DAILY_START
                     and force_date is None
                 ):
                     continue  # nightly never writes frozen rows
+
+                if seed_views_opening:
+                    # Never change visits; only set/overwrite views.
+                    before = current.get(day_key)
+                    visits = (
+                        int(before.get("visits") or 0)
+                        if before is not None
+                        else int(metrics.get("visits") or 0)
+                    )
+                    # For brand-new post-dailyStart rows, keep fetched visits too.
+                    if before is None and day >= DAILY_START:
+                        new_row = {
+                            "visits": int(metrics.get("visits") or 0),
+                            "views": int(metrics.get("views") or 0),
+                        }
+                    else:
+                        new_row = {
+                            "visits": visits,
+                            "views": int(metrics.get("views") or 0),
+                        }
+                    if before != new_row:
+                        current[day_key] = new_row
+                        rows_changed = True
+                    continue
+
                 already = day_key in current
                 if already and not seed_history:
-                    # Overwrite only yesterday or explicit --date.
+                    # Overwrite only yesterday or explicit --date (visits+views).
+                    allow = False
                     if force_date is not None and day == force_date:
-                        if current[day_key] != int(visits):
-                            rows_changed = True
-                        current[day_key] = int(visits)
+                        allow = True
                     elif force_date is None and day == today - timedelta(days=1):
-                        if current[day_key] != int(visits):
+                        allow = True
+                    if allow:
+                        new_row = {
+                            "visits": int(metrics.get("visits") or 0),
+                            "views": int(metrics.get("views") or 0),
+                        }
+                        if current[day_key] != new_row:
                             rows_changed = True
-                        current[day_key] = int(visits)
+                        current[day_key] = new_row
                     # else: keep existing (never re-pull saved)
                 else:
-                    current[day_key] = int(visits)
+                    current[day_key] = {
+                        "visits": int(metrics.get("visits") or 0),
+                        "views": int(metrics.get("views") or 0),
+                    }
                     rows_changed = True
         by_site[site.id] = dict(sorted(current.items()))
 
     payload = build_payload_from_rows(by_site, now=now_myt)
-    # --seed-history no-op: do not bump generatedAt when no rows changed.
+    if opening_report:
+        payload["_viewsOpeningReport"] = opening_report  # stripped before write
+    # --seed-history / --seed-views-opening no-op: do not bump generatedAt
+    # when no rows changed.
     if (
-        seed_history
+        (seed_history or seed_views_opening)
         and not rows_changed
         and isinstance(existing.get("generatedAt"), str)
         and existing["generatedAt"]
@@ -621,7 +905,8 @@ def load_existing(path: Path) -> dict[str, Any]:
 
 
 def write_json(path: Path, payload: dict[str, Any]) -> bool:
-    text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    clean = {k: v for k, v in payload.items() if not str(k).startswith("_")}
+    text = json.dumps(clean, indent=2, ensure_ascii=False) + "\n"
     previous = path.read_text(encoding="utf-8") if path.is_file() else None
     if previous == text:
         return False
@@ -662,6 +947,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=(
             "one-time: fetch frozen pre-dailyStart history (~30d through "
             f"{OPENING_BALANCE_THROUGH.isoformat()}, not before each site start)"
+        ),
+    )
+    parser.add_argument(
+        "--seed-views-opening",
+        action="store_true",
+        help=(
+            "one-time: query page-view openings (chunked ≤ "
+            f"{OPENING_VIEWS_CHUNK_MAX_DAYS}d within the 93-day GraphQL cap) "
+            "and back-fill row views without changing visits"
         ),
     )
     parser.add_argument(
@@ -710,6 +1004,7 @@ def main(argv: list[str] | None = None) -> int:
             existing,
             force_date=force_date,
             seed_history=bool(args.seed_history),
+            seed_views_opening=bool(args.seed_views_opening),
         )
     except GraphQLError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
@@ -717,6 +1012,11 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
+
+    report = payload.pop("_viewsOpeningReport", None)
+    if report:
+        # Token-free summary for Actions logs / local confirmation.
+        print(json.dumps({"viewsOpening": report}, indent=2, ensure_ascii=False))
 
     changed = write_json(out_path, payload)
     print(

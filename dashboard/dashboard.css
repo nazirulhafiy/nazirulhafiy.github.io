@@ -88,6 +88,29 @@
   line-height: 1.2;
 }
 
+/* "15 visits · 42 views" — keep one line on phone widths. */
+.dashboard-metric-pair {
+  display: inline-block;
+  max-width: 100%;
+  font-size: clamp(0.72rem, 2.8vw, 0.95rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-metric-unit {
+  font-weight: 400;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+
+.dashboard-metric-sep {
+  font-weight: 400;
+  color: var(--muted);
+}
+
 /* Pin sparklines to the card foot so desktop cards share one baseline. */
 .dashboard-trend {
   margin-top: auto;
