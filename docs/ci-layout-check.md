@@ -27,7 +27,7 @@ The script fails when any checked page has:
 - no `[data-box]` markers on the page;
 - computed theme tokens / `color-scheme` / body background that are not the approved light palette (asserted under both emulated preferences).
 
-On `/dashboard/` only, it also fails when there are not exactly four cards, when an opening-balance note is rendered, when `.dashboard-trend` blocks are misaligned (desktop 2×2: absolute tops within each row; mobile: offset from each card top) beyond 1px, or when injected 4-digit visit/view pairs overflow a card or overlap a sibling metric (asserted at every viewport, including 1280 and 375).
+On `/dashboard/` only, it also fails when there are not exactly four cards, when an opening-balance note is rendered, when `.dashboard-trend` blocks are misaligned (desktop 2×2: absolute tops within each row; mobile: offset from each card top) beyond 1px, or when the borderless `.dashboard-stats` table (with injected 4-digit Visits/Views numbers) overflows its card, clips a number cell, overlaps columns, or causes sideways scroll (asserted at every viewport, including 1280 / 375 / 320 / 390).
 
 Markers live in `site/templates/` for the homepage, experience page, writing index, and contact hub. Run `python3 scripts/build.py` after changing templates.
 

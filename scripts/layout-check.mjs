@@ -391,67 +391,109 @@ async function assertDashboardTrends(page, viewportWidth) {
 }
 
 /**
- * Inject 4-digit visit/view pairs (pcds-scale) and assert no metric overflows
- * its card or overlaps a sibling metric. Runs at every viewport (incl. 1280
- * desktop and 320/375/390 phone) because stacked pairs still sit in a 2×2
- * metric grid that can collide when numbers are long.
+ * Inject 4-digit Visits/Views numbers into the borderless stats table and
+ * assert no card overflow, cell clipping, sideways scroll, or column overlap.
+ * Runs at every viewport (1280 / 375 / 320 / 390).
  */
 async function assertDashboardLongMetrics(page, viewportWidth) {
   return page.evaluate(({ tolerance, viewportWidth: width }) => {
-    const longPair =
-      '<span class="dashboard-metric-pair">' +
-      '<span class="dashboard-metric-part">1,282 <span class="dashboard-metric-unit">visits</span></span>' +
-      '<span class="dashboard-metric-part">2,106 <span class="dashboard-metric-unit">views</span></span>' +
-      '</span>'
-    const longTotal =
-      '<span class="dashboard-metric-pair">' +
-      '<span class="dashboard-metric-part">3,419 <span class="dashboard-metric-unit">visits</span></span>' +
-      '<span class="dashboard-metric-part">4,856 <span class="dashboard-metric-unit">views</span></span>' +
-      '</span>'
     const cards = [...document.querySelectorAll('.dashboard-card')]
     const failures = []
+    const docScroll = document.documentElement.scrollWidth - document.documentElement.clientWidth
+    if (docScroll > tolerance) {
+      failures.push({
+        kind: 'dashboard-metric-overflow',
+        detail: `viewport ${width}: document sideways scroll ${docScroll.toFixed(1)}px before inject`,
+      })
+    }
     for (const card of cards) {
-      const dds = [...card.querySelectorAll('.dashboard-metric dd')]
-      if (dds.length < 4) {
+      const table = card.querySelector('table.dashboard-stats')
+      if (!table) {
         failures.push({
           kind: 'dashboard-metric-overflow',
-          detail: `viewport ${width}: expected 4 metric dd elements`,
+          detail: `viewport ${width}: missing .dashboard-stats table`,
         })
         continue
       }
-      // Stress every cell — Yesterday/7d also collided when inline.
-      dds[0].innerHTML = longPair
-      dds[1].innerHTML = longPair
-      dds[2].innerHTML = longPair
-      dds[3].innerHTML = longTotal
+      const rows = [...table.querySelectorAll('tbody tr')]
+      if (rows.length !== 4) {
+        failures.push({
+          kind: 'dashboard-metric-overflow',
+          detail: `viewport ${width}: expected 4 body rows, found ${rows.length}`,
+        })
+        continue
+      }
+      for (const row of rows) {
+        const cells = [...row.querySelectorAll('td.dashboard-stat-num')]
+        if (cells.length !== 2) {
+          failures.push({
+            kind: 'dashboard-metric-overflow',
+            detail: `viewport ${width}: expected 2 number cells per row`,
+          })
+          continue
+        }
+        cells[0].textContent = '3,419'
+        cells[1].textContent = '4,856'
+      }
       const cardRect = card.getBoundingClientRect()
-      const metrics = [...card.querySelectorAll('.dashboard-metric')]
-      for (let i = 0; i < metrics.length; i += 1) {
-        const rect = metrics[i].getBoundingClientRect()
+      const tableRect = table.getBoundingClientRect()
+      if (tableRect.right > cardRect.right + tolerance) {
+        failures.push({
+          kind: 'dashboard-metric-overflow',
+          detail: `viewport ${width}: table right ${tableRect.right.toFixed(1)} past card ${cardRect.right.toFixed(1)}`,
+        })
+      }
+      if (table.scrollWidth > table.clientWidth + tolerance) {
+        failures.push({
+          kind: 'dashboard-metric-overflow',
+          detail: `viewport ${width}: table sideways scroll ${table.scrollWidth - table.clientWidth}px`,
+        })
+      }
+      const numCells = [...table.querySelectorAll('td.dashboard-stat-num')]
+      for (let i = 0; i < numCells.length; i += 1) {
+        const el = numCells[i]
+        if (el.scrollWidth > el.clientWidth + tolerance) {
+          failures.push({
+            kind: 'dashboard-metric-overflow',
+            detail: `viewport ${width}: number cell ${i} clipped (${el.scrollWidth}>${el.clientWidth})`,
+          })
+        }
+        const rect = el.getBoundingClientRect()
         if (rect.right > cardRect.right + tolerance) {
           failures.push({
             kind: 'dashboard-metric-overflow',
-            detail: `viewport ${width}: metric ${i} right edge ${rect.right.toFixed(1)} past card ${cardRect.right.toFixed(1)}`,
+            detail: `viewport ${width}: number cell ${i} past card edge`,
           })
         }
-        if (rect.left < cardRect.left - tolerance) {
-          failures.push({
-            kind: 'dashboard-metric-overflow',
-            detail: `viewport ${width}: metric ${i} left edge past card`,
-          })
-        }
-        for (let j = i + 1; j < metrics.length; j += 1) {
-          const other = metrics[j].getBoundingClientRect()
-          const overlapX = Math.min(rect.right, other.right) - Math.max(rect.left, other.left)
-          const overlapY = Math.min(rect.bottom, other.bottom) - Math.max(rect.top, other.top)
-          if (overlapX > tolerance && overlapY > tolerance) {
-            failures.push({
-              kind: 'dashboard-metric-overflow',
-              detail: `viewport ${width}: metrics ${i} and ${j} overlap (${overlapX.toFixed(1)}×${overlapY.toFixed(1)})`,
-            })
+      }
+      // Period + two number columns must not overlap each other.
+      for (const row of rows) {
+        const cells = [
+          row.querySelector('th[scope="row"]'),
+          ...row.querySelectorAll('td.dashboard-stat-num'),
+        ].filter(Boolean)
+        for (let i = 0; i < cells.length; i += 1) {
+          for (let j = i + 1; j < cells.length; j += 1) {
+            const a = cells[i].getBoundingClientRect()
+            const b = cells[j].getBoundingClientRect()
+            const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left)
+            const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
+            if (overlapX > tolerance && overlapY > tolerance) {
+              failures.push({
+                kind: 'dashboard-metric-overflow',
+                detail: `viewport ${width}: row cells ${i}/${j} overlap (${overlapX.toFixed(1)}×${overlapY.toFixed(1)})`,
+              })
+            }
           }
         }
       }
+    }
+    const afterScroll = document.documentElement.scrollWidth - document.documentElement.clientWidth
+    if (afterScroll > tolerance) {
+      failures.push({
+        kind: 'dashboard-metric-overflow',
+        detail: `viewport ${width}: document sideways scroll ${afterScroll.toFixed(1)}px after inject`,
+      })
     }
     return failures
   }, { tolerance: TOLERANCE_PX, viewportWidth })
