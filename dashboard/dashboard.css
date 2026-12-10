@@ -70,6 +70,7 @@
 
 .dashboard-metric {
   margin: 0;
+  min-width: 0;
 }
 
 .dashboard-metric dt {
@@ -82,22 +83,28 @@
 
 .dashboard-metric dd {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 1.15rem;
   font-weight: 600;
   letter-spacing: -0.03em;
   line-height: 1.2;
 }
 
-/* "15 visits · 42 views" — keep one line on phone widths. */
+/* Desktop / wide: "15 visits · 42 views" on one line. */
 .dashboard-metric-pair {
   display: inline-block;
   max-width: 100%;
-  font-size: clamp(0.72rem, 2.8vw, 0.95rem);
+  font-size: 0.95rem;
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.25;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.dashboard-metric-part {
+  display: inline;
 }
 
 .dashboard-metric-unit {
@@ -109,6 +116,26 @@
 .dashboard-metric-sep {
   font-weight: 400;
   color: var(--muted);
+}
+
+/*
+ * Phone / narrow (< 40rem grid breakpoint): stack views under visits so
+ * 4-digit pairs (e.g. "1,282 visits" / "2,106 views") never collide or
+ * spill past the card edge. Desktop (≥ 40rem) keeps the inline · pair.
+ */
+@media (max-width: 39.99rem) {
+  .dashboard-metric-pair {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.1rem;
+    white-space: normal;
+    font-size: 0.88rem;
+  }
+
+  .dashboard-metric-sep {
+    display: none;
+  }
 }
 
 /* Pin sparklines to the card foot so desktop cards share one baseline. */

@@ -91,8 +91,21 @@ class OpeningBalanceConfigTests(unittest.TestCase):
         self.assertEqual(dd.OPENING_VIEWS_BALANCE_VALUES["hafiy.my"], 210)
         self.assertEqual(dd.OPENING_VIEWS_BALANCE_VALUES["pcds2030.com"], 4580)
         self.assertEqual(dd.OPENING_VIEWS_BALANCE_VALUES["sde2030.com"], 470)
-        self.assertEqual(dd.OPENING_VIEWS_BALANCE_VALUES["ai.sarawak.news"], 310)
+        self.assertEqual(dd.OPENING_VIEWS_BALANCE_VALUES["ai.sarawak.news"], 820)
         self.assertLessEqual(dd.OPENING_VIEWS_CHUNK_MAX_DAYS, 93)
+
+    def test_views_opening_starts(self) -> None:
+        # hafiy / pcds / sde match visits starts; ai views start at beacon-live day.
+        self.assertEqual(dd.SITE_VIEWS_OPENING_STARTS["hafiy.my"], date(2026, 10, 17))
+        self.assertEqual(dd.SITE_VIEWS_OPENING_STARTS["pcds2030.com"], date(2026, 9, 3))
+        self.assertEqual(dd.SITE_VIEWS_OPENING_STARTS["sde2030.com"], date(2026, 8, 20))
+        self.assertEqual(dd.SITE_VIEWS_OPENING_STARTS["ai.sarawak.news"], date(2026, 9, 26))
+        self.assertEqual(dd.SITE_OPENING_STARTS["ai.sarawak.news"], date(2026, 10, 19))
+        ai = next(s for s in dd.SITES if s.id == "ai.sarawak.news")
+        self.assertEqual(ai.views_opening.start, date(2026, 9, 26))
+        self.assertEqual(ai.views_opening.value, 820)
+        self.assertEqual(ai.opening.start, date(2026, 10, 19))
+        self.assertEqual(ai.opening.value, 772)
 
     def test_opening_views_chunks_cover_start_through(self) -> None:
         chunks = dd.plan_opening_views_chunks(
@@ -414,7 +427,9 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(view_totals["hafiy.my"], 210)
         self.assertEqual(view_totals["pcds2030.com"], 4580)
         self.assertEqual(view_totals["sde2030.com"], 470)
-        self.assertEqual(view_totals["ai.sarawak.news"], 310)
+        self.assertEqual(view_totals["ai.sarawak.news"], 820)
+        ai = next(s for s in payload["sites"] if s["site"] == "ai.sarawak.news")
+        self.assertEqual(ai["views"]["openingBalance"]["start"], "2026-09-26")
         for site in payload["sites"]:
             self.assertNotIn("note", site)
             self.assertNotIn("note", site["openingBalance"])

@@ -70,18 +70,30 @@ SITE_OPENING_STARTS: dict[str, date] = {
     "hafiy.my": date(2026, 10, 17),
     "pcds2030.com": date(2026, 9, 3),
     "sde2030.com": date(2026, 8, 20),
-    # Display / config start; see OPENING_BALANCE_VALUES note on canvas seed.
+    # Visits display / config start (ledger); 500 of 772 is a Sep 26–Oct 18
+    # canvas seed — see SITE_VIEWS_OPENING_STARTS for the beacon-live day.
     "ai.sarawak.news": date(2026, 10, 19),
 }
 
+# Views openings may start on a different day than visits (ai beacon live
+# 2026-09-26; visits openingBalance.start stays 2026-10-19 unchanged).
+SITE_VIEWS_OPENING_STARTS: dict[str, date] = {
+    "hafiy.my": date(2026, 10, 17),
+    "pcds2030.com": date(2026, 9, 3),
+    "sde2030.com": date(2026, 8, 20),
+    "ai.sarawak.news": date(2026, 9, 26),
+}
+
 # Page-view openings: Cloudflare RUM `count` (same bot/Linux/host filters as
-# visits), chunked ≤ OPENING_VIEWS_CHUNK_MAX_DAYS from each site start through
+# visits), chunked ≤ OPENING_VIEWS_CHUNK_MAX_DAYS from each views start through
 # OPENING_BALANCE_THROUGH. Filled via --seed-views-opening / workflow_dispatch.
 OPENING_VIEWS_BALANCE_VALUES: dict[str, int] = {
     "hafiy.my": 210,
     "pcds2030.com": 4580,
     "sde2030.com": 470,
-    "ai.sarawak.news": 310,
+    # 820 = host-filtered count 2026-09-26…12-02 (includes ~510 before visits
+    # display start 2026-10-19; GraphQL visits in that early window ≈ 500 seed).
+    "ai.sarawak.news": 820,
 }
 
 
@@ -125,12 +137,12 @@ def _opening_for(site_id: str) -> OpeningBalance:
 def _views_opening_for(site_id: str) -> OpeningBalance:
     if (
         site_id not in OPENING_VIEWS_BALANCE_VALUES
-        or site_id not in SITE_OPENING_STARTS
+        or site_id not in SITE_VIEWS_OPENING_STARTS
     ):
         raise KeyError(f"missing views opening-balance config for {site_id}")
     return OpeningBalance(
         value=int(OPENING_VIEWS_BALANCE_VALUES[site_id]),
-        start=SITE_OPENING_STARTS[site_id],
+        start=SITE_VIEWS_OPENING_STARTS[site_id],
         through=OPENING_BALANCE_THROUGH,
     )
 

@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process'
 import { chromium, webkit } from '@playwright/test'
 
 const VIEWPORTS = [
+  { name: '320x568', width: 320, height: 568 },
   { name: '375x667', width: 375, height: 667 },
   { name: '390x844', width: 390, height: 844 },
   { name: '390x680', width: 390, height: 680 },
@@ -113,6 +114,9 @@ function describeFailures(failures) {
     }
     if (failure.kind === 'dashboard-note') {
       return `  dashboard note: ${failure.detail}`
+    }
+    if (failure.kind === 'dashboard-metric-overflow') {
+      return `  dashboard metric overflow: ${failure.detail}`
     }
     return `  ${JSON.stringify(failure)}`
   })
@@ -386,6 +390,73 @@ async function assertDashboardTrends(page, viewportWidth) {
   )
 }
 
+/**
+ * Inject 4-digit visit/view pairs (pcds-scale) and assert no metric overflows
+ * its card or overlaps a sibling metric. Phone widths are the risk.
+ */
+async function assertDashboardLongMetrics(page, viewportWidth) {
+  // Desktop already fits the inline pair; stress-test narrow only.
+  if (viewportWidth >= 640) return []
+  return page.evaluate(({ tolerance }) => {
+    const longPair =
+      '<span class="dashboard-metric-pair">' +
+      '<span class="dashboard-metric-part">1,282 <span class="dashboard-metric-unit">visits</span></span>' +
+      '<span class="dashboard-metric-sep" aria-hidden="true"> · </span>' +
+      '<span class="dashboard-metric-part">2,106 <span class="dashboard-metric-unit">views</span></span>' +
+      '</span>'
+    const longTotal =
+      '<span class="dashboard-metric-pair">' +
+      '<span class="dashboard-metric-part">3,419 <span class="dashboard-metric-unit">visits</span></span>' +
+      '<span class="dashboard-metric-sep" aria-hidden="true"> · </span>' +
+      '<span class="dashboard-metric-part">4,856 <span class="dashboard-metric-unit">views</span></span>' +
+      '</span>'
+    const cards = [...document.querySelectorAll('.dashboard-card')]
+    const failures = []
+    for (const card of cards) {
+      const dds = [...card.querySelectorAll('.dashboard-metric dd')]
+      if (dds.length < 4) {
+        failures.push({
+          kind: 'dashboard-metric-overflow',
+          detail: 'expected 4 metric dd elements',
+        })
+        continue
+      }
+      // 30 days + Total are the long-number cells that collided before.
+      dds[2].innerHTML = longPair
+      dds[3].innerHTML = longTotal
+      const cardRect = card.getBoundingClientRect()
+      const metrics = [...card.querySelectorAll('.dashboard-metric')]
+      for (let i = 0; i < metrics.length; i += 1) {
+        const rect = metrics[i].getBoundingClientRect()
+        if (rect.right > cardRect.right + tolerance) {
+          failures.push({
+            kind: 'dashboard-metric-overflow',
+            detail: `metric ${i} right edge ${rect.right.toFixed(1)} past card ${cardRect.right.toFixed(1)}`,
+          })
+        }
+        if (rect.left < cardRect.left - tolerance) {
+          failures.push({
+            kind: 'dashboard-metric-overflow',
+            detail: `metric ${i} left edge past card`,
+          })
+        }
+        for (let j = i + 1; j < metrics.length; j += 1) {
+          const other = metrics[j].getBoundingClientRect()
+          const overlapX = Math.min(rect.right, other.right) - Math.max(rect.left, other.left)
+          const overlapY = Math.min(rect.bottom, other.bottom) - Math.max(rect.top, other.top)
+          if (overlapX > tolerance && overlapY > tolerance) {
+            failures.push({
+              kind: 'dashboard-metric-overflow',
+              detail: `metrics ${i} and ${j} overlap (${overlapX.toFixed(1)}×${overlapY.toFixed(1)})`,
+            })
+          }
+        }
+      }
+    }
+    return failures
+  }, { tolerance: TOLERANCE_PX })
+}
+
 async function runBrowser(name, port) {
   const started = Date.now()
   const browser = await browserTypes[name].launch()
@@ -408,6 +479,9 @@ async function runBrowser(name, port) {
               if (boxes < 1) found.push({ kind: 'missing-markers' })
               if (pageDef.name === 'dashboard') {
                 found.push(...(await assertDashboardTrends(page, viewport.width)))
+                found.push(
+                  ...(await assertDashboardLongMetrics(page, viewport.width)),
+                )
               }
               if (found.length > 0) {
                 failures.push({
