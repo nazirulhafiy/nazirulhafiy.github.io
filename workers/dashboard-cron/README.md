@@ -2,7 +2,7 @@
 
 Cloudflare Worker that starts the `dashboard data` GitHub Actions workflow on `main` every day at 22:00 UTC (06:00 MYT).
 
-GitHub’s own `schedule:` trigger on `.github/workflows/dashboard-data.yml` has never fired for this repository, so this Worker is the primary daily trigger. The workflow’s `cron: "0 22 * * *"` stays as a secondary; manual `workflow_dispatch` remains the fallback.
+This Worker is the only daily trigger: it calls `workflow_dispatch` on `.github/workflows/dashboard-data.yml`. That workflow has no GitHub Actions `schedule:`; manual `workflow_dispatch` remains the fallback.
 
 ## Secret
 
