@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-11T06:00:46+08:00",
+  "generatedAt": "2026-12-11T19:21:56+08:00",
   "dailyStart": "2026-12-03",
   "openingBalanceThrough": "2026-12-02",
   "accountTag": "99c162f57189ba66f8baedb6c9d9a2ed",
@@ -69,20 +69,20 @@
         "start": "2026-08-20",
         "through": "2026-12-02"
       },
-      "total": 440,
-      "yesterday": 0,
-      "last7": 15,
-      "last30": 297,
+      "total": 458,
+      "yesterday": 18,
+      "last7": 33,
+      "last30": 315,
       "views": {
         "openingBalance": {
           "value": 470,
           "start": "2026-08-20",
           "through": "2026-12-02"
         },
-        "total": 494,
-        "yesterday": 0,
-        "last7": 19,
-        "last30": 324
+        "total": 512,
+        "yesterday": 18,
+        "last7": 37,
+        "last30": 342
       }
     },
     {
@@ -1021,8 +1021,8 @@
     {
       "site": "sde2030.com",
       "date": "2026-12-10",
-      "visits": 0,
-      "views": 0
+      "visits": 18,
+      "views": 18
     }
   ]
 }
