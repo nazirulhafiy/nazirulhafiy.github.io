@@ -261,8 +261,9 @@
       '<h2 class="dashboard-card-title">' +
       '<a href="' +
       escapeHtml(href) +
-      '" rel="noopener noreferrer">' +
+      '" target="_blank" rel="noopener noreferrer">' +
       escapeHtml(name) +
+      '<span class="visually-hidden"> (opens in a new tab)</span>' +
       "</a>" +
       "</h2>" +
       statsTable(site) +
