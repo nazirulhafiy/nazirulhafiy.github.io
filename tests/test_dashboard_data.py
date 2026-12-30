@@ -509,5 +509,21 @@ class DisplayPathTests(unittest.TestCase):
             self.assertTrue(out.is_file())
 
 
+class DashboardWorkflowEnvTests(unittest.TestCase):
+    def test_commit_step_reads_mode_from_env_not_shell_interpolation(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "dashboard-data.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("DASHBOARD_MODE:", workflow)
+        self.assertNotIn("${{ github.event.inputs.mode }}", workflow.split("run:", 1)[-1])
+        # Commit step must compare the env var, not a GitHub expression in bash.
+        commit_idx = workflow.index("Commit data.json if changed")
+        commit_block = workflow[commit_idx:]
+        self.assertIn("DASHBOARD_MODE:", commit_block)
+        self.assertIn('"$DASHBOARD_MODE"', commit_block)
+        self.assertNotIn("${{ github.event.inputs.mode }}", commit_block)
+        self.assertNotIn("pull_request:", workflow)
+
+
 if __name__ == "__main__":
     unittest.main()

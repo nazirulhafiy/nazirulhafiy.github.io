@@ -41,6 +41,8 @@ jobs:
           fi
 
       - name: Commit data.json if changed
+        env:
+          DASHBOARD_MODE: ${{ github.event.inputs.mode || 'refresh' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -49,7 +51,7 @@ jobs:
             echo "dashboard/data.json unchanged"
             exit 0
           fi
-          if [ "${{ github.event.inputs.mode }}" = "seed-views-opening" ]; then
+          if [ "$DASHBOARD_MODE" = "seed-views-opening" ]; then
             git commit -m "chore(dashboard): seed page-view openings and row views"
           else
             git commit -m "chore(dashboard): refresh visit data"

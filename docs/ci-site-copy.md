@@ -11,6 +11,7 @@ Pull requests and pushes to `main` run the **site-copy** job in [`.github/workfl
 5. [`tests/test_contact_events.py`](../tests/test_contact_events.py) and [`tests/test_contact_vcard.py`](../tests/test_contact_vcard.py) must pass (contact markers / script contract and vCard fields). Runtime click behaviour for the contact custom events lives in the layout-check job (`npm run contact-events-check`); see [ci-layout-check.md](ci-layout-check.md).
 6. [`tests/test_favicon.py`](../tests/test_favicon.py) must pass: approved original-PFP favicon SHA-256 hashes, ICO↔PNG frame parity, and icon / apple-touch link presence on templates and built pages.
 7. [`tests/test_404.py`](../tests/test_404.py) must pass: `404.html` exists with the **Page not found** heading, `noindex`, absolute asset/nav paths, shared header/footer and analytics loader, and no sitemap entry.
+8. [`tests/test_dashboard_data.py`](../tests/test_dashboard_data.py) must pass: dashboard query/opening-balance contracts, and `.github/workflows/dashboard-data.yml` must pass `workflow_dispatch` `mode` through `DASHBOARD_MODE` instead of interpolating `${{ github.event.inputs.mode }}` into `run:` shells.
 
 ## Canonical fields
 
