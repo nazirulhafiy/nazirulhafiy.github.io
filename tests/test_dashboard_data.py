@@ -168,21 +168,36 @@ class MetricsTests(unittest.TestCase):
 class NightlyPlanTests(unittest.TestCase):
     def test_nightly_fetches_yesterday_and_missing_gaps(self) -> None:
         today = date(2026, 12, 10)
-        # Window is 2026-12-03 .. 2026-12-09 (7 days ending yesterday).
+        # 7-day missing-gap window is 2026-12-03 .. 2026-12-09.
+        # 3-day overwrite window is 2026-12-07 .. 2026-12-09.
         existing = {
             "2026-11-20": {"visits": 1, "views": 1},  # frozen — never re-fetched
             "2026-12-03": {"visits": 2, "views": 2},
             # gap 2026-12-04 inside window
             "2026-12-05": {"visits": 3, "views": 3},
+            "2026-12-07": {"visits": 4, "views": 4},  # saved, inside 3-day window
+            "2026-12-08": {"visits": 4, "views": 4},
         }
         planned = dd.plan_nightly_days(existing, today)
         keys = {d.isoformat() for d in planned}
         self.assertIn("2026-12-09", keys)  # just-ended day
+        self.assertIn("2026-12-08", keys)  # saved, still re-fetched
+        self.assertIn("2026-12-07", keys)
         self.assertIn("2026-12-04", keys)  # missing gap inside 7d window
         self.assertIn("2026-12-06", keys)
         self.assertNotIn("2026-11-20", keys)
-        self.assertNotIn("2026-12-03", keys)  # already saved, not yesterday
+        self.assertNotIn("2026-12-03", keys)  # already saved, older than 3-day window
         self.assertNotIn("2026-12-05", keys)
+
+    def test_nightly_refetch_window_is_three_complete_myt_days(self) -> None:
+        today = date(2026, 12, 30)
+        self.assertEqual(
+            dd.nightly_refetch_days(today),
+            [date(2026, 12, 27), date(2026, 12, 28), date(2026, 12, 29)],
+        )
+        # First nightly after dailyStart clamps the window; pre-dailyStart stays frozen.
+        self.assertEqual(dd.nightly_refetch_days(date(2026, 12, 4)), [date(2026, 12, 3)])
+        self.assertEqual(dd.nightly_refetch_days(date(2026, 12, 3)), [])
 
     def test_nightly_before_daily_start_is_empty(self) -> None:
         planned = dd.plan_nightly_days({}, date(2026, 12, 2))
@@ -220,6 +235,8 @@ class NightlyPlanTests(unittest.TestCase):
         planned = dd.plan_nightly_days({}, now_myt.date())
         self.assertEqual(planned[-1], date(2026, 12, 3))
         self.assertNotIn(date(2026, 12, 4), planned)
+        self.assertNotIn(date(2026, 12, 2), planned)
+        self.assertNotIn(date(2026, 12, 1), planned)
 
         payload = dd.run_refresh(
             "tok",
@@ -358,15 +375,88 @@ class RefreshIdempotencyTests(unittest.TestCase):
             self.assertEqual(a["total"], b["total"])
             self.assertEqual(a["openingBalance"]["value"], b["openingBalance"]["value"])
 
-    def test_nightly_does_not_overwrite_non_yesterday_saved_rows(self) -> None:
-        now = datetime(2026, 12, 5, 0, 5, tzinfo=MYT)
+    def test_revised_value_inside_three_day_window_is_overwritten(self) -> None:
+        # 30 Dec 06:00 MYT: yesterday is 29 Dec; window is 27–29 Dec.
+        now = datetime(2026, 12, 30, 6, 0, tzinfo=MYT)
+        existing = {
+            "rows": [
+                {
+                    "site": "pcds2030.com",
+                    "date": "2026-12-27",
+                    "visits": 100,
+                    "views": 100,
+                },
+                {
+                    "site": "pcds2030.com",
+                    "date": "2026-12-28",
+                    "visits": 17,
+                    "views": 17,
+                },
+                {
+                    "site": "pcds2030.com",
+                    "date": "2026-12-29",
+                    "visits": 100,
+                    "views": 100,
+                },
+                {
+                    "site": "hafiy.my",
+                    "date": "2026-12-28",
+                    "visits": 2,
+                    "views": 8,
+                },
+            ]
+        }
+
+        def fake_fetch(token, site, start, end, path=None):
+            out = {}
+            day = start
+            while day < end:
+                if site.id == "pcds2030.com" and day == date(2026, 12, 29):
+                    out[day.isoformat()] = {"visits": 18, "views": 38}
+                elif site.id == "pcds2030.com" and day == date(2026, 12, 27):
+                    out[day.isoformat()] = {"visits": 20, "views": 21}
+                else:
+                    out[day.isoformat()] = {"visits": 4, "views": 6}
+                day += timedelta(days=1)
+            return out
+
+        payload = dd.run_refresh("tok", existing, now=now, fetch_fn=fake_fetch)
+        by_site = dd.parse_rows(payload)
+        self.assertEqual(
+            by_site["pcds2030.com"]["2026-12-29"], {"visits": 18, "views": 38}
+        )
+        self.assertEqual(
+            by_site["pcds2030.com"]["2026-12-27"], {"visits": 20, "views": 21}
+        )
+        self.assertEqual(
+            by_site["pcds2030.com"]["2026-12-28"], {"visits": 4, "views": 6}
+        )
+        # Every site, including per-row views, is rewritten inside the window.
+        self.assertEqual(
+            by_site["hafiy.my"]["2026-12-28"], {"visits": 4, "views": 6}
+        )
+        for site in dd.SITES:
+            with self.subTest(site=site.id):
+                for day_key in ("2026-12-27", "2026-12-28", "2026-12-29"):
+                    self.assertIn(day_key, by_site[site.id])
+                    self.assertIn("visits", by_site[site.id][day_key])
+                    self.assertIn("views", by_site[site.id][day_key])
+
+    def test_day_outside_three_day_window_is_not_overwritten(self) -> None:
+        now = datetime(2026, 12, 30, 6, 0, tzinfo=MYT)
         existing = {
             "rows": [
                 {
                     "site": "hafiy.my",
-                    "date": "2026-12-03",
+                    "date": "2026-12-26",
                     "visits": 11,
                     "views": 13,
+                },
+                {
+                    "site": "hafiy.my",
+                    "date": "2026-12-27",
+                    "visits": 5,
+                    "views": 7,
                 },
             ]
         }
@@ -381,13 +471,60 @@ class RefreshIdempotencyTests(unittest.TestCase):
 
         payload = dd.run_refresh("tok", existing, now=now, fetch_fn=fake_fetch)
         by_site = dd.parse_rows(payload)
-        # 2026-12-03 kept; yesterday 2026-12-04 overwritten/filled with 99.
+        # 26 Dec is older than the 27–29 Dec window and stays frozen.
         self.assertEqual(
-            by_site["hafiy.my"]["2026-12-03"], {"visits": 11, "views": 13}
+            by_site["hafiy.my"]["2026-12-26"], {"visits": 11, "views": 13}
         )
         self.assertEqual(
-            by_site["hafiy.my"]["2026-12-04"], {"visits": 99, "views": 101}
+            by_site["hafiy.my"]["2026-12-27"], {"visits": 99, "views": 101}
         )
+
+    def test_three_day_refresh_is_idempotent(self) -> None:
+        now = datetime(2026, 12, 30, 6, 0, tzinfo=MYT)
+        existing = {
+            "rows": [
+                {
+                    "site": site.id,
+                    "date": day,
+                    "visits": 100,
+                    "views": 100,
+                }
+                for site in dd.SITES
+                for day in (
+                    "2026-12-26",
+                    "2026-12-27",
+                    "2026-12-28",
+                    "2026-12-29",
+                )
+            ]
+        }
+
+        def fake_fetch(token, site, start, end, path=None):
+            out = {}
+            day = start
+            while day < end:
+                out[day.isoformat()] = {"visits": 18, "views": 38}
+                day += timedelta(days=1)
+            return out
+
+        first = dd.run_refresh("tok", existing, now=now, fetch_fn=fake_fetch)
+        second = dd.run_refresh("tok", first, now=now, fetch_fn=fake_fetch)
+        self.assertEqual(first["rows"], second["rows"])
+        self.assertEqual(first["generatedAt"], second["generatedAt"])
+        for a, b in zip(first["sites"], second["sites"]):
+            self.assertEqual(a["total"], b["total"])
+            self.assertEqual(a["views"]["total"], b["views"]["total"])
+            self.assertEqual(a["yesterday"], b["yesterday"])
+            self.assertEqual(a["views"]["yesterday"], b["views"]["yesterday"])
+        by_site = dd.parse_rows(second)
+        for site in dd.SITES:
+            with self.subTest(site=site.id):
+                self.assertEqual(
+                    by_site[site.id]["2026-12-26"], {"visits": 100, "views": 100}
+                )
+                self.assertEqual(
+                    by_site[site.id]["2026-12-29"], {"visits": 18, "views": 38}
+                )
 
     def test_failed_fetch_does_not_wipe_existing_file(self) -> None:
         existing = dd.empty_payload(now=datetime(2026, 12, 3, 12, 0, tzinfo=MYT))

@@ -40,6 +40,9 @@ SERIES_DAYS = 30
 # Nightly backfill of missing post-DAILY_START days, capped.
 # Scheduled at 06:00 MYT (22:00 UTC); "yesterday" is still the previous full MYT day.
 BACKFILL_CAP_DAYS = 7
+# Cloudflare Adaptive can revise recent complete MYT days after the 06:00 snapshot.
+# Each nightly refresh re-fetches yesterday plus the two complete MYT days before it.
+REFETCH_COMPLETE_DAYS = 3
 DAY_QUERY_BATCH_SIZE = 35
 # Opening-views range queries: Cloudflare GraphQL adaptive windows inflate above
 # ~93 days; use ≤45-day chunks (still within that cap) so totals match day-aliased sums.
@@ -679,6 +682,22 @@ def compute_site_metrics(
     }
 
 
+def nightly_refetch_days(today_myt: date) -> list[date]:
+    """Previous REFETCH_COMPLETE_DAYS complete MYT days, clamped to DAILY_START.
+
+    Order is oldest first. Never includes today_myt (the incomplete current day)
+    and never includes frozen pre-DAILY_START days.
+    """
+    yesterday = today_myt - timedelta(days=1)
+    if yesterday < DAILY_START:
+        return []
+    start = max(
+        DAILY_START,
+        yesterday - timedelta(days=REFETCH_COMPLETE_DAYS - 1),
+    )
+    return iter_myt_days(start, today_myt)
+
+
 def plan_nightly_days(
     existing_daily: dict[str, DayMetrics],
     today_myt: date,
@@ -687,12 +706,14 @@ def plan_nightly_days(
 ) -> list[date]:
     """Days to fetch for nightly refresh (post-DAILY_START only).
 
-    - Always (re)fetch the MYT day that just ended (idempotent overwrite).
+    - Always (re)fetch the previous REFETCH_COMPLETE_DAYS complete MYT days
+      (yesterday plus the two days before it), overwriting saved visits/views.
     - Backfill missing days inside a ≤ BACKFILL_CAP_DAYS window.
-    - Never re-pull an already-saved day except yesterday or --date.
+    - Never re-pull an already-saved day older than that 3-day window except
+      an explicit --date.
     - Never touch frozen pre-DAILY_START rows.
-    - A 06:00 MYT (22:00 UTC) run on day D still targets D-1 only; the
-      half-open window ends at today_myt so partial day D is never fetched.
+    - A 06:00 MYT (22:00 UTC) run on day D targets D-1, D-2, and D-3 only;
+      the half-open window ends at today_myt so partial day D is never fetched.
     """
     yesterday = today_myt - timedelta(days=1)
     if yesterday < DAILY_START and force_date is None:
@@ -703,16 +724,13 @@ def plan_nightly_days(
             raise ValueError("cannot fetch an incomplete MYT day")
         return [force_date]
 
-    needed: set[date] = set()
+    needed: set[date] = set(nightly_refetch_days(today_myt))
     window_start = max(
         DAILY_START,
         yesterday - timedelta(days=BACKFILL_CAP_DAYS - 1),
     )
     for day in iter_myt_days(window_start, today_myt):
-        key = day.isoformat()
-        if day == yesterday:
-            needed.add(day)
-        elif key not in existing_daily:
+        if day.isoformat() not in existing_daily:
             needed.add(day)
 
     return sorted(d for d in needed if d >= DAILY_START)
@@ -754,8 +772,10 @@ def build_payload_from_rows(
             "Total visits = openingBalance (site start through "
             f"{OPENING_BALANCE_THROUGH.isoformat()}) + sum of row visits on/after "
             f"{DAILY_START.isoformat()}. Total views = views.openingBalance + sum of "
-            f"row views on/after {DAILY_START.isoformat()}. Rows only grow; pre-"
-            f"{DAILY_START.isoformat()} rows are frozen after --seed-history. "
+            f"row views on/after {DAILY_START.isoformat()}. Nightly refresh overwrites "
+            f"the previous {REFETCH_COMPLETE_DAYS} complete MYT days; older post-"
+            f"{DAILY_START.isoformat()} rows stay frozen except missing-day backfill. "
+            f"Pre-{DAILY_START.isoformat()} rows are frozen after --seed-history. "
             "Additive views fields keep schemaVersion 2."
         ),
         "sites": sites_out,
@@ -820,6 +840,7 @@ def run_refresh(
                 current, today, force_date=force_date
             )
 
+        refetch_days = set(nightly_refetch_days(today))
         if to_fetch:
             fresh = fetch_days_contiguous(
                 token, site, to_fetch, fetch_fn=fetch_fn
@@ -863,11 +884,12 @@ def run_refresh(
 
                 already = day_key in current
                 if already and not seed_history:
-                    # Overwrite only yesterday or explicit --date (visits+views).
+                    # Overwrite the 3-day complete-MYT window or explicit --date
+                    # (visits + views). Older saved days stay frozen.
                     allow = False
                     if force_date is not None and day == force_date:
                         allow = True
-                    elif force_date is None and day == today - timedelta(days=1):
+                    elif force_date is None and day in refetch_days:
                         allow = True
                     if allow:
                         new_row = {
@@ -877,7 +899,7 @@ def run_refresh(
                         if current[day_key] != new_row:
                             rows_changed = True
                         current[day_key] = new_row
-                    # else: keep existing (never re-pull saved)
+                    # else: keep existing (older saved days stay frozen)
                 else:
                     current[day_key] = {
                         "visits": int(metrics.get("visits") or 0),
