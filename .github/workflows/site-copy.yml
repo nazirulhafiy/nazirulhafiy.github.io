@@ -36,3 +36,6 @@ jobs:
 
       - name: Custom 404 page contract
         run: python3 -m unittest tests.test_404 -v
+
+      - name: Dashboard data and workflow contract
+        run: python3 -m unittest tests.test_dashboard_data -v
