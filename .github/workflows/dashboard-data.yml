@@ -24,7 +24,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Diagnose pcds 29 Dec GraphQL counts
+      - name: Compare stored dashboard rows to live GraphQL
         env:
           CLOUDFLARE_ANALYTICS_TOKEN: ${{ secrets.CLOUDFLARE_ANALYTICS_TOKEN }}
         run: |
@@ -33,83 +33,57 @@ jobs:
           sys.path.insert(0, "scripts")
           import dashboard_data as dd
           from datetime import date, timedelta
+          from pathlib import Path
 
           token = os.environ.get("CLOUDFLARE_ANALYTICS_TOKEN", "").strip()
           if not token:
               raise SystemExit("CLOUDFLARE_ANALYTICS_TOKEN missing")
 
-          pcds = next(s for s in dd.SITES if s.id == "pcds2030.com")
-          hafiy = next(s for s in dd.SITES if s.id == "hafiy.my")
+          payload = json.loads(Path("dashboard/data.json").read_text())
+          stored = dd.parse_rows(payload)
+          today = dd.myt_now().date()
+          start = dd.DAILY_START
+          mismatches = []
+          print(f"live compare MYT today={today.isoformat()} dailyStart={start.isoformat()}")
+          for site in dd.SITES:
+              live = dd.fetch_daily_metrics(token, site, start, today)
+              print(f"--- {site.id} ---")
+              for day_key in sorted(set(stored.get(site.id, {})) | set(live)):
+                  if day_key < start.isoformat() or day_key >= today.isoformat():
+                      continue
+                  s = stored.get(site.id, {}).get(day_key)
+                  l = live.get(day_key)
+                  same = s == l
+                  mark = "OK" if same else "DIFF"
+                  print(f"{mark} {day_key} stored={s} live={l}")
+                  if not same:
+                      mismatches.append({"site": site.id, "date": day_key, "stored": s, "live": l})
 
-          def run(label, query):
-              data = dd.graphql_request(token, query)
-              print("===", label, "===")
-              print(json.dumps(data, indent=2, sort_keys=True))
+              # sampleInterval for yesterday and a few older days
+              for day in [today - timedelta(days=n) for n in (1, 2, 3, 7, 14)]:
+                  if day < site.opening.start:
+                      continue
+                  geq, lt = dd.myt_day_bounds(day)
+                  filt = dd.build_filter(site, geq, lt)
+                  query = (
+                      "query Sample {\n  viewer {\n"
+                      f"    accounts(filter: {{ accountTag: {dd.gql_literal(dd.ACCOUNT_TAG)} }}) {{\n"
+                      "      rumPageloadEventsAdaptiveGroups(\n"
+                      "        limit: 1\n"
+                      f"        filter: {dd.gql_literal(filt)}\n"
+                      "      ) { count sum { visits } avg { sampleInterval } }\n"
+                      "    }\n  }\n}"
+                  )
+                  data = dd.graphql_request(token, query)
+                  groups = data["viewer"]["accounts"][0]["rumPageloadEventsAdaptiveGroups"]
+                  g = groups[0] if groups else {}
+                  print(
+                      f"sample {site.id} {day.isoformat()} "
+                      f"count={g.get('count')} visits={(g.get('sum') or {}).get('visits')} "
+                      f"sampleInterval={(g.get('avg') or {}).get('sampleInterval')}"
+                  )
 
-          def agg_query(site, geq, lt, limit, extra_filters=None, dims=None, hosts=None):
-              clauses = [
-                  {"datetime_geq": geq},
-                  {"datetime_lt": lt},
-                  {"siteTag": site.site_tag},
-              ]
-              if extra_filters:
-                  clauses.extend(extra_filters)
-              if hosts:
-                  clauses.append({"requestHost_in": list(hosts)})
-              filt = {"AND": clauses}
-              dim_line = f"        dimensions {{ {dims} }}\n" if dims else ""
-              return (
-                  "query Diag {\n"
-                  "  viewer {\n"
-                  f"    accounts(filter: {{ accountTag: {dd.gql_literal(dd.ACCOUNT_TAG)} }}) {{\n"
-                  "      rumPageloadEventsAdaptiveGroups(\n"
-                  f"        limit: {limit}\n"
-                  f"        filter: {dd.gql_literal(filt)}\n"
-                  "      ) {\n"
-                  "        count\n"
-                  "        sum { visits }\n"
-                  "        avg { sampleInterval }\n"
-                  f"{dim_line}"
-                  "      }\n"
-                  "    }\n"
-                  "  }\n"
-                  "}"
-              )
-
-          day = date(2026, 12, 29)
-          geq, lt = dd.myt_day_bounds(day)
-          utc_geq, utc_lt = "2026-12-29T00:00:00Z", "2026-12-30T00:00:00Z"
-          bot_linux = [{"bot": 0}, {"userAgentOS_neq": "Linux"}]
-
-          # Production extractor path
-          prod = dd.fetch_daily_metrics(token, pcds, day, day + timedelta(days=1))
-          print("=== production fetch_daily_metrics pcds 2026-12-29 ===")
-          print(json.dumps(prod, indent=2))
-
-          run("prod-like limit1 bot0 linux MYT + sampleInterval",
-              agg_query(pcds, geq, lt, 1, bot_linux))
-          run("limit100 bot0 linux MYT",
-              agg_query(pcds, geq, lt, 100, bot_linux))
-          run("limit1 no bot/linux MYT",
-              agg_query(pcds, geq, lt, 1, None))
-          run("limit1 bot0 linux UTC day",
-              agg_query(pcds, utc_geq, utc_lt, 1, bot_linux))
-          run("limit100 dimensions date bot0 linux MYT",
-              agg_query(pcds, geq, lt, 100, bot_linux, dims="date"))
-          run("limit100 dimensions requestHost bot0 linux MYT",
-              agg_query(pcds, geq, lt, 100, bot_linux, dims="requestHost"))
-          run("limit100 dimensions datetimeHour bot0 linux MYT",
-              agg_query(pcds, geq, lt, 100, bot_linux, dims="datetimeHour"))
-          run("hafiy prod-like MYT",
-              agg_query(hafiy, geq, lt, 1, bot_linux + [{"requestHost_in": list(hafiy.hosts)}]))
-
-          # Nearby days with sampleInterval
-          for d in [date(2026, 12, 26), date(2026, 12, 27), date(2026, 12, 28), date(2026, 12, 29)]:
-              g, l = dd.myt_day_bounds(d)
-              run(f"pcds {d.isoformat()} prod-like + sample",
-                  agg_query(pcds, g, l, 1, bot_linux))
-
-          # Production query string (no token)
-          print("=== production query pcds 2026-12-29 ===")
-          print(dd.build_daily_batch_query(dd.ACCOUNT_TAG, pcds, [day]))
+          print("=== MISMATCHES ===")
+          print(json.dumps(mismatches, indent=2))
+          print(f"mismatch_count={len(mismatches)}")
           PY
