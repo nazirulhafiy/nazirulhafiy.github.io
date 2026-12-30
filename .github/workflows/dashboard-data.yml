@@ -1,6 +1,4 @@
-# Nightly Cloudflare Web Analytics → dashboard/data.json (06:00 MYT = 22:00 UTC).
-# Triggered only by Cloudflare Worker hafiy-dashboard-cron (workflow_dispatch) and
-# manual workflow_dispatch runs. No GitHub Actions schedule.
+# TEMP diagnostic for dash-100-cap investigation. Restore production workflow after.
 name: dashboard data
 
 on:
@@ -16,7 +14,7 @@ on:
           - seed-views-opening
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   refresh:
@@ -25,33 +23,92 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Refresh dashboard/data.json
+      - name: Diagnose pcds 29 Dec GraphQL counts
         env:
           CLOUDFLARE_ANALYTICS_TOKEN: ${{ secrets.CLOUDFLARE_ANALYTICS_TOKEN }}
-          DASHBOARD_MODE: ${{ github.event.inputs.mode || 'refresh' }}
         run: |
-          if [ -z "$CLOUDFLARE_ANALYTICS_TOKEN" ]; then
-            echo "CLOUDFLARE_ANALYTICS_TOKEN secret is missing" >&2
-            exit 1
-          fi
-          if [ "$DASHBOARD_MODE" = "seed-views-opening" ]; then
-            python3 scripts/dashboard_data.py --seed-views-opening --out dashboard/data.json
-          else
-            python3 scripts/dashboard_data.py --out dashboard/data.json
-          fi
+          python3 - <<'PY'
+          import json, os, sys
+          sys.path.insert(0, "scripts")
+          import dashboard_data as dd
+          from datetime import date, timedelta
 
-      - name: Commit data.json if changed
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add dashboard/data.json
-          if git diff --cached --quiet; then
-            echo "dashboard/data.json unchanged"
-            exit 0
-          fi
-          if [ "${{ github.event.inputs.mode }}" = "seed-views-opening" ]; then
-            git commit -m "chore(dashboard): seed page-view openings and row views"
-          else
-            git commit -m "chore(dashboard): refresh visit data"
-          fi
-          git push
+          token = os.environ.get("CLOUDFLARE_ANALYTICS_TOKEN", "").strip()
+          if not token:
+              raise SystemExit("CLOUDFLARE_ANALYTICS_TOKEN missing")
+
+          pcds = next(s for s in dd.SITES if s.id == "pcds2030.com")
+          hafiy = next(s for s in dd.SITES if s.id == "hafiy.my")
+
+          def run(label, query):
+              data = dd.graphql_request(token, query)
+              print("===", label, "===")
+              print(json.dumps(data, indent=2, sort_keys=True))
+
+          def agg_query(site, geq, lt, limit, extra_filters=None, dims=None, hosts=None):
+              clauses = [
+                  {"datetime_geq": geq},
+                  {"datetime_lt": lt},
+                  {"siteTag": site.site_tag},
+              ]
+              if extra_filters:
+                  clauses.extend(extra_filters)
+              if hosts:
+                  clauses.append({"requestHost_in": list(hosts)})
+              filt = {"AND": clauses}
+              dim_line = f"        dimensions {{ {dims} }}\n" if dims else ""
+              return (
+                  "query Diag {\n"
+                  "  viewer {\n"
+                  f"    accounts(filter: {{ accountTag: {dd.gql_literal(dd.ACCOUNT_TAG)} }}) {{\n"
+                  "      rumPageloadEventsAdaptiveGroups(\n"
+                  f"        limit: {limit}\n"
+                  f"        filter: {dd.gql_literal(filt)}\n"
+                  "      ) {\n"
+                  "        count\n"
+                  "        sum { visits }\n"
+                  "        avg { sampleInterval }\n"
+                  f"{dim_line}"
+                  "      }\n"
+                  "    }\n"
+                  "  }\n"
+                  "}"
+              )
+
+          day = date(2026, 12, 29)
+          geq, lt = dd.myt_day_bounds(day)
+          utc_geq, utc_lt = "2026-12-29T00:00:00Z", "2026-12-30T00:00:00Z"
+          bot_linux = [{"bot": 0}, {"userAgentOS_neq": "Linux"}]
+
+          # Production extractor path
+          prod = dd.fetch_daily_metrics(token, pcds, day, day + timedelta(days=1))
+          print("=== production fetch_daily_metrics pcds 2026-12-29 ===")
+          print(json.dumps(prod, indent=2))
+
+          run("prod-like limit1 bot0 linux MYT + sampleInterval",
+              agg_query(pcds, geq, lt, 1, bot_linux))
+          run("limit100 bot0 linux MYT",
+              agg_query(pcds, geq, lt, 100, bot_linux))
+          run("limit1 no bot/linux MYT",
+              agg_query(pcds, geq, lt, 1, None))
+          run("limit1 bot0 linux UTC day",
+              agg_query(pcds, utc_geq, utc_lt, 1, bot_linux))
+          run("limit100 dimensions date bot0 linux MYT",
+              agg_query(pcds, geq, lt, 100, bot_linux, dims="date"))
+          run("limit100 dimensions requestHost bot0 linux MYT",
+              agg_query(pcds, geq, lt, 100, bot_linux, dims="requestHost"))
+          run("limit100 dimensions datetimeHour bot0 linux MYT",
+              agg_query(pcds, geq, lt, 100, bot_linux, dims="datetimeHour"))
+          run("hafiy prod-like MYT",
+              agg_query(hafiy, geq, lt, 1, bot_linux + [{"requestHost_in": list(hafiy.hosts)}]))
+
+          # Nearby days with sampleInterval
+          for d in [date(2026, 12, 26), date(2026, 12, 27), date(2026, 12, 28), date(2026, 12, 29)]:
+              g, l = dd.myt_day_bounds(d)
+              run(f"pcds {d.isoformat()} prod-like + sample",
+                  agg_query(pcds, g, l, 1, bot_linux))
+
+          # Production query string (no token)
+          print("=== production query pcds 2026-12-29 ===")
+          print(dd.build_daily_batch_query(dd.ACCOUNT_TAG, pcds, [day]))
+          PY
