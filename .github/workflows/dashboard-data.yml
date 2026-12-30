@@ -1,4 +1,7 @@
 # Nightly Cloudflare Web Analytics → dashboard/data.json (06:00 MYT = 22:00 UTC).
+# Refresh re-fetches the previous three complete MYT days (yesterday and the two
+# days before it) and overwrites those visits/views for every site. Older saved
+# days stay frozen except missing-day backfill inside the ~7-day cap.
 # Triggered only by Cloudflare Worker hafiy-dashboard-cron (workflow_dispatch) and
 # manual workflow_dispatch runs. No GitHub Actions schedule.
 name: dashboard data
