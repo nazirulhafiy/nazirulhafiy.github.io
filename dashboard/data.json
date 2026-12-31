@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-31T06:00:53+08:00",
+  "generatedAt": "2027-01-01T06:01:00+08:00",
   "dailyStart": "2026-12-03",
   "openingBalanceThrough": "2026-12-02",
   "accountTag": "99c162f57189ba66f8baedb6c9d9a2ed",
@@ -19,20 +19,20 @@
         "start": "2026-10-17",
         "through": "2026-12-02"
       },
-      "total": 237,
-      "yesterday": 11,
-      "last7": 14,
-      "last30": 46,
+      "total": 224,
+      "yesterday": 0,
+      "last7": 1,
+      "last30": 33,
       "views": {
         "openingBalance": {
           "value": 210,
           "start": "2026-10-17",
           "through": "2026-12-02"
         },
-        "total": 267,
-        "yesterday": 11,
-        "last7": 20,
-        "last30": 67
+        "total": 248,
+        "yesterday": 0,
+        "last7": 1,
+        "last30": 48
       }
     },
     {
@@ -44,20 +44,20 @@
         "start": "2026-09-03",
         "through": "2026-12-02"
       },
-      "total": 3686,
-      "yesterday": 20,
-      "last7": 61,
-      "last30": 538,
+      "total": 3696,
+      "yesterday": 0,
+      "last7": 55,
+      "last30": 509,
       "views": {
         "openingBalance": {
           "value": 4580,
           "start": "2026-09-03",
           "through": "2026-12-02"
         },
-        "total": 5159,
-        "yesterday": 20,
-        "last7": 68,
-        "last30": 679
+        "total": 5189,
+        "yesterday": 0,
+        "last7": 76,
+        "last30": 639
       }
     },
     {
@@ -69,20 +69,20 @@
         "start": "2026-08-20",
         "through": "2026-12-02"
       },
-      "total": 509,
-      "yesterday": 4,
-      "last7": 16,
-      "last30": 94,
+      "total": 505,
+      "yesterday": 1,
+      "last7": 11,
+      "last30": 89,
       "views": {
         "openingBalance": {
           "value": 470,
           "start": "2026-08-20",
           "through": "2026-12-02"
         },
-        "total": 568,
-        "yesterday": 4,
-        "last7": 17,
-        "last30": 108
+        "total": 563,
+        "yesterday": 1,
+        "last7": 11,
+        "last30": 103
       }
     },
     {
@@ -94,20 +94,20 @@
         "start": "2026-10-19",
         "through": "2026-12-02"
       },
-      "total": 855,
+      "total": 854,
       "yesterday": 0,
-      "last7": 19,
-      "last30": 96,
+      "last7": 18,
+      "last30": 87,
       "views": {
         "openingBalance": {
           "value": 820,
           "start": "2026-09-26",
           "through": "2026-12-02"
         },
-        "total": 918,
+        "total": 916,
         "yesterday": 0,
-        "last7": 20,
-        "last30": 98
+        "last7": 18,
+        "last30": 96
       }
     }
   ],
@@ -451,12 +451,18 @@
     {
       "site": "ai.sarawak.news",
       "date": "2026-12-29",
-      "visits": 4,
-      "views": 5
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "ai.sarawak.news",
       "date": "2026-12-30",
+      "visits": 3,
+      "views": 3
+    },
+    {
+      "site": "ai.sarawak.news",
+      "date": "2026-12-31",
       "visits": 0,
       "views": 0
     },
@@ -799,14 +805,20 @@
     {
       "site": "hafiy.my",
       "date": "2026-12-29",
-      "visits": 2,
-      "views": 8
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "hafiy.my",
       "date": "2026-12-30",
-      "visits": 11,
-      "views": 11
+      "visits": 0,
+      "views": 0
+    },
+    {
+      "site": "hafiy.my",
+      "date": "2026-12-31",
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "pcds2030.com",
@@ -1147,14 +1159,20 @@
     {
       "site": "pcds2030.com",
       "date": "2026-12-29",
+      "visits": 30,
+      "views": 50
+    },
+    {
+      "site": "pcds2030.com",
+      "date": "2026-12-30",
       "visits": 0,
       "views": 0
     },
     {
       "site": "pcds2030.com",
-      "date": "2026-12-30",
-      "visits": 20,
-      "views": 20
+      "date": "2026-12-31",
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "sde2030.com",
@@ -1495,14 +1513,20 @@
     {
       "site": "sde2030.com",
       "date": "2026-12-29",
-      "visits": 5,
-      "views": 6
+      "visits": 0,
+      "views": 0
     },
     {
       "site": "sde2030.com",
       "date": "2026-12-30",
       "visits": 4,
       "views": 4
+    },
+    {
+      "site": "sde2030.com",
+      "date": "2026-12-31",
+      "visits": 1,
+      "views": 1
     }
   ]
 }
